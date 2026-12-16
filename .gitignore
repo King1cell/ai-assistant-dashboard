@@ -1,0 +1,35 @@
+# 로컬 AI 작업과 빌드·검증 결과
+.codex/
+.claude/
+.gemini/
+.DS_Store
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult
+*.xcarchive
+
+# 인증 정보와 서명 자료
+.env
+.env.*
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cert
+*.cer
+*.mobileprovision
+*.provisionprofile
+
+# 로컬 세션과 사용량 기록
+*.log
+*.jsonl
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
