@@ -4,7 +4,7 @@
 
 A planned macOS app for assigning work to AI assistants, following tasks already running in a terminal, and checking usage across subscriptions.
 
-**Design stage.** There is no runnable app or installer yet. We plan to publish the full source for the app and its companion skill after the first verified demo.
+**Design stage.** There is no runnable app or installer yet. We plan to open the repository after the first verified demo and develop the companion skill in the same repository.
 
 ## What should happen when you delegate work?
 
@@ -16,18 +16,20 @@ We plan to verify submission, result retrieval, scheduling, and cancellation sep
 
 | Scenario | What we need to verify |
 |---|---|
-| Claude Code has already asked Codex to review a change | Opening the app shows where the review started without starting another run. |
-| You assign a new task from the app | One assistant returns a result using the existing desktop settings. Gemini runs only through Antigravity. |
+| Claude Code is already reviewing a change in a terminal | Opening the app shows where the review started without starting another run. |
+| You ask Codex to summarize meeting notes | The app retrieves a real result using the existing desktop settings. |
 | You reopen the app | Both tasks are restored once. No request is sent again. |
 | You check usage | Viewing status and remaining allowances triggers zero extra model calls. Unknown limits stay unknown. |
 
-Assignment suggestions should run locally without invoking another model. Automatic retries default to zero. A run reported by both the skill and the terminal should count only once.
+The proposed MVP adds two-way delegation between Claude Code and Codex, Gemini through Antigravity only, manual handoffs to personal assistants, local assignment suggestions, and weekly scheduling. Suggestions should run without invoking another model. Automatic retries default to zero. A run reported by both the skill and the terminal should count only once.
 
 ## Project documents
 
 The detailed documents are in Korean.
 
-- [Product requirements and validation plan](docs/requirements.md)
+- [Product requirements v0.6 and 13 acceptance criteria](docs/requirements.md)
+- [MVP milestones and effort estimates](docs/mvp-plan.md)
+- [Open decisions and recommendations](docs/mvp-decisions.md)
 - [Code reuse and implementation choices for OFFICESTRA and Codealong](docs/source-reuse.md)
 - [Comparison of 18 products](docs/market-landscape.md)
 - [Implementation notes on Orca, Oh My OpenAgent, Conductor, and CodexBar](docs/research.md)
