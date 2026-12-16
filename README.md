@@ -33,6 +33,7 @@ Claude Code에서 Codex에 검토를 맡긴 뒤 앱을 엽니다. 앱은 이미 
 ## 문서
 
 - [제품 요구사항과 단계별 검증 계획](docs/requirements.md)
+- [OFFICESTRA·Codealong에서 재사용할 코드와 직접 개발할 기능](docs/source-reuse.md)
 - [유사 제품 18개의 지원 범위와 가격 비교](docs/market-landscape.md)
 - [Orca, Oh My OpenAgent, Conductor, CodexBar 구현 비교](docs/research.md)
 - [설계 제안 0001 · 같은 실행을 두 번 세지 않는 방법](docs/decisions/0001-execution-tracking.md)

@@ -28,6 +28,7 @@ Assignment suggestions should run locally without invoking another model. Automa
 The detailed documents are in Korean.
 
 - [Product requirements and validation plan](docs/requirements.md)
+- [Code reuse and implementation choices for OFFICESTRA and Codealong](docs/source-reuse.md)
 - [Comparison of 18 products](docs/market-landscape.md)
 - [Implementation notes on Orca, Oh My OpenAgent, Conductor, and CodexBar](docs/research.md)
 - [Design proposal 0001 on counting a run only once](docs/decisions/0001-execution-tracking.md)
