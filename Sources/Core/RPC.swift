@@ -1,7 +1,15 @@
 import Foundation
 
+@MainActor protocol CodexTransport {
+    func initialize() async throws
+    func request(_ method: String, _ params: Object) async throws -> Object
+    func write(_ frame: Object) throws
+    func event() async throws -> Object
+    func close()
+}
+
 // A single consumer reads JSON lines in order. Notifications can precede the RPC reply.
-@MainActor final class RPC {
+@MainActor final class RPC: CodexTransport {
     private let process: Process
     private let writer = Pipe()
     private var iterator: AsyncThrowingStream<Data, Error>.Iterator

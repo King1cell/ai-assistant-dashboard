@@ -17,7 +17,6 @@ struct Profile: Equatable {
         self.effort = effort
         self.sandbox = sandbox
         self.approval = approval
-
     }
 }
 
@@ -36,7 +35,7 @@ struct Permission {
 }
 
 @MainActor final class Codex {
-    private let rpc: RPC
+    private let rpc: any CodexTransport
     private let folder: URL
     private var threadID = ""
     private var turnID = ""
@@ -44,13 +43,18 @@ struct Permission {
     var permission: Permission? { queue.first }
     private var patches: [String: String] = [:]
 
-    init(folder: URL) throws {
+    convenience init(folder: URL) throws {
+        try self.init(folder: folder, rpc: RPC(folder: folder))
+    }
+
+    init(folder: URL, rpc: any CodexTransport) {
         self.folder = folder
-        self.rpc = try RPC(folder: folder)
+        self.rpc = rpc
     }
 
     func close() { rpc.close() }
 
+    private var reviewed: Profile?
     private var approvedSettings: Data?
     private var submitted = false
 
@@ -82,6 +86,7 @@ struct Permission {
         threadID = id
         var info = snapshot
         info.profile = try Profile(thread: response, account: account, folder: folder)
+        reviewed = info.profile
         approvedSettings = fingerprint
         return info
     }
@@ -101,7 +106,7 @@ struct Permission {
     }
 
     func submit(_ draft: Job, text: String, expected: Profile, save: (Job, Permission?) throws -> Void) async throws {
-        guard !submitted, !threadID.isEmpty else { throw DashboardError.blocked }
+        guard !submitted, !threadID.isEmpty, reviewed == expected, draft.assistant == .codex else { throw DashboardError.blocked }
         submitted = true
         let (live, _, fingerprint) = try await snapshot()
         guard fingerprint == approvedSettings, !live.exhausted, folder.path == draft.project
