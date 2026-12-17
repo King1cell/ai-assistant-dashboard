@@ -1,0 +1,89 @@
+import Foundation
+
+typealias Object = [String: Any]
+
+extension Dictionary where Key == String, Value == Any {
+    func object(_ key: String) -> Object { self[key] as? Object ?? [:] }
+    func text(_ key: String) -> String? { self[key] as? String }
+    func objects(_ key: String) -> [Object] { self[key] as? [Object] ?? [] }
+}
+
+enum LocalTool {
+    static var codex: URL? {
+        let fm = FileManager.default
+        let locations = ["/Applications", fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
+        for base in locations {
+            for app in ["ChatGPT", "Codex"] {
+                for file in ["codex-cli/bin/codex", "codex"] {
+                    let path = "\(base)/\(app).app/Contents/Resources/\(file)"
+                    if fm.isExecutableFile(atPath: path) { return URL(fileURLWithPath: path) }
+                }
+            }
+        }
+        return nil
+    }
+
+    static var antigravity: URL? {
+        let fm = FileManager.default
+        return [fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/agy"),
+                URL(fileURLWithPath: "/opt/homebrew/bin/agy"), URL(fileURLWithPath: "/usr/local/bin/agy")]
+            .first { fm.isExecutableFile(atPath: $0.path) }
+    }
+
+    static func process(_ url: URL, _ args: [String], folder: URL) -> Process {
+        let p = Process()
+        p.executableURL = url
+        p.arguments = args
+        p.currentDirectoryURL = folder
+        p.standardError = FileHandle.nullDevice
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = ["/usr/bin:/bin:/usr/sbin:/sbin", "/opt/homebrew/bin:/usr/local/bin",
+                       FileManager.default.homeDirectoryForCurrentUser.path + "/.local/bin",
+                       env["PATH"] ?? "/usr/bin"].joined(separator: ":")
+        p.environment = env
+        return p
+    }
+}
+
+struct Limit: Identifiable, Equatable {
+    var assistant: Assistant
+    var minutes: Int
+    var remaining: Int
+    var resets: Date?
+    var id: String { "\(assistant.id)-\(minutes)" }
+
+    static func codex(_ data: Object) -> [Limit] {
+        let limits = data.object("rateLimits")
+        return ["primary", "secondary"].compactMap { key in
+            let window = limits.object(key)
+            guard let used = window["usedPercent"] as? Int, (0...100).contains(used),
+                  let minutes = window["windowDurationMins"] as? Int else { return nil }
+            return Limit(assistant: .codex, minutes: minutes, remaining: 100 - used,
+                         resets: (window["resetsAt"] as? Double).map(Date.init(timeIntervalSince1970:)))
+        }
+    }
+
+    static func gemini(folder: URL) throws -> [Limit] {
+        guard let url = LocalTool.antigravity else { throw DashboardError.connection }
+        let p = LocalTool.process(url, ["usage", "--json"], folder: folder)
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardInput = FileHandle.nullDevice
+        try p.run()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 12) { if p.isRunning { p.terminate() } }
+        let bytes = try pipe.fileHandleForReading.readToEnd() ?? Data()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0, let result = try JSONSerialization.jsonObject(with: bytes) as? Object,
+              result.object("command").text("name") == "usage", result["num_turns"] as? Int == 0,
+              let group = result.object("command").object("data").objects("groups")
+                .first(where: { $0.text("name") == "Gemini Models" }) else { throw DashboardError.connection }
+        return group.objects("buckets").compactMap { bucket in
+            guard let fraction = bucket["remaining_fraction"] as? Double, (0...1).contains(fraction),
+                  let id = bucket.text("id") else { return nil }
+            let minutes = id.contains("weekly") ? 10080 : id.contains("5h") || bucket.text("name") == "Five Hour Limit Remaining" ? 300 : 0
+            guard minutes > 0 else { return nil }
+            return Limit(assistant: .gemini, minutes: minutes, remaining: Int((fraction * 100).rounded()),
+                         resets: bucket.text("reset_time").flatMap { ISO8601DateFormatter().date(from: $0) })
+        }
+    }
+}

@@ -1,0 +1,198 @@
+import Foundation
+import CryptoKit
+
+struct Profile: Equatable {
+    let model: String
+    let effort: String
+    let sandbox: String
+    let approval: String
+    var summary: String { [model, effort, sandbox, approval].joined(separator: " · ") }
+
+    init(thread: Object, account: Object, folder: URL) throws {
+        guard let model = thread.text("model"), let effort = thread.text("reasoningEffort"),
+              let sandbox = thread.object("sandbox").text("type"), let approval = thread.text("approvalPolicy"),
+              thread.text("cwd") == folder.path, account.text("type") == "chatgpt",
+              thread.text("modelProvider") == "openai" else { throw DashboardError.blocked }
+        self.model = model
+        self.effort = effort
+        self.sandbox = sandbox
+        self.approval = approval
+
+    }
+}
+
+struct Inspection {
+    var model: String?
+    var profile: Profile?
+    var limits: [Limit] = []
+    var exhausted = false
+    var checked = Date()
+}
+
+struct Permission {
+    var id: Any
+    var action: String
+    var reason: String?
+}
+
+@MainActor final class Codex {
+    private let rpc: RPC
+    private let folder: URL
+    private var threadID = ""
+    private var turnID = ""
+    private var queue: [Permission] = []
+    var permission: Permission? { queue.first }
+    private var patches: [String: String] = [:]
+
+    init(folder: URL) throws {
+        self.folder = folder
+        self.rpc = try RPC(folder: folder)
+    }
+
+    func close() { rpc.close() }
+
+    private var approvedSettings: Data?
+    private var submitted = false
+
+    private func snapshot() async throws -> (Inspection, Object, Data) {
+        let account = try await rpc.request("account/read", [:]).object("account")
+        let config = try await rpc.request("config/read", ["cwd": folder.path]).object("config")
+        let quota = (try? await rpc.request("account/rateLimits/read", [:])) ?? [:]
+        var info = Inspection(model: config.text("model"), limits: Limit.codex(quota))
+        info.exhausted = quota["ordinaryUsageAllowed"] as? Bool == false || info.limits.contains { $0.remaining == 0 }
+        let bytes = try JSONSerialization.data(withJSONObject: ["settings": config, "account": account],
+                                                options: [.sortedKeys])
+        return (info, account, Data(SHA256.hash(data: bytes)))
+    }
+
+    // Browsing and quota refresh never open a thread, even an ephemeral one.
+    func inspect() async throws -> Inspection {
+        try await rpc.initialize()
+        return try await snapshot().0
+    }
+
+    // One thread for the review and send steps. Inherit all effective settings.
+    func prepare() async throws -> Inspection {
+        guard threadID.isEmpty else { throw DashboardError.blocked }
+        try await rpc.initialize()
+        let (snapshot, account, fingerprint) = try await snapshot()
+        guard account.text("type") == "chatgpt", !snapshot.exhausted else { throw DashboardError.blocked }
+        let response = try await rpc.request("thread/start", ["cwd": folder.path])
+        guard let id = response.object("thread").text("id") else { throw DashboardError.connection }
+        threadID = id
+        var info = snapshot
+        info.profile = try Profile(thread: response, account: account, folder: folder)
+        approvedSettings = fingerprint
+        return info
+    }
+
+    func recover(_ saved: Job) async throws -> Job {
+        guard let thread = saved.thread, saved.resumable else { return saved }
+        try await rpc.initialize()
+        let response = try await rpc.request("thread/read", ["threadId": thread, "includeTurns": true]).object("thread")
+        let candidates = response.objects("turns")
+        guard response.text("id") == thread, response.text("cwd") == saved.project,
+              let turn = candidates.first(where: { $0.text("id") == saved.turn || (saved.turn == nil && candidates.count == 1) })
+        else { return saved }
+        var job = saved
+        job.turn = turn.text("id")
+        finish(&job, turn: turn)
+        return job
+    }
+
+    func submit(_ draft: Job, text: String, expected: Profile, save: (Job, Permission?) throws -> Void) async throws {
+        guard !submitted, !threadID.isEmpty else { throw DashboardError.blocked }
+        submitted = true
+        let (live, _, fingerprint) = try await snapshot()
+        guard fingerprint == approvedSettings, !live.exhausted, folder.path == draft.project
+        else { throw DashboardError.changed }
+        var job = draft
+        job.profile = expected.summary
+        job.model = expected.model
+        job.thread = threadID
+        try save(job, nil) // This commit must succeed before the only turn/start.
+        let input: [Object] = [["type": "text", "text": text]]
+        let turn = try await rpc.request("turn/start", ["threadId": threadID, "input": input]).object("turn")
+        guard let id = turn.text("id") else { throw DashboardError.noReply }
+        turnID = id
+        job.turn = id
+        job.stage = .running
+        try save(job, nil)
+        while true {
+            let frame = try await rpc.event()
+            guard let method = frame.text("method") else { continue }
+            let params = frame.object("params")
+            if let key = frame["id"] {
+                guard params.text("threadId") == threadID, params.text("turnId") == id,
+                      ["item/commandExecution/requestApproval", "item/fileChange/requestApproval"].contains(method),
+                      !stopRequested else {
+                    try rpc.write(["id": key, "error": ["code": -32601, "message": "Unsupported request"]])
+                    continue
+                }
+                guard let action = params.text("command") ?? patches[params.text("itemId") ?? ""],
+                      !action.isEmpty, params.text("grantRoot") == nil else {
+                    try rpc.write(["id": key, "result": ["decision": "decline"]])
+                    continue
+                }
+                queue.append(Permission(id: key, action: action, reason: params.text("reason")))
+                job.stage = .approval
+                try save(job, permission)
+                continue
+            }
+            guard params.text("threadId") == threadID else { continue }
+            switch method {
+            case "item/started" where params.text("turnId") == id:
+                let item = params.object("item")
+                if item.text("type") == "fileChange", let key = item.text("id") {
+                    patches[key] = item.objects("changes").compactMap { change in
+                        guard let path = change.text("path"), let diff = change.text("diff") else { return nil }
+                        return path + "\n" + diff
+                    }.joined(separator: "\n\n")
+                }
+            case "thread/tokenUsage/updated" where params.text("turnId") == id:
+                let usage = params.object("tokenUsage").object("total")
+                if let input = usage["inputTokens"] as? Int, let output = usage["outputTokens"] as? Int {
+                    job.usage = Usage(input: input, output: output, cached: usage["cachedInputTokens"] as? Int)
+                    job.stage = stopRequested ? .stopping : permission == nil ? .running : .approval
+                    try save(job, permission)
+                }
+            case "item/completed" where params.text("turnId") == id:
+                let item = params.object("item")
+                if item.text("type") == "agentMessage", item.text("phase") != "commentary" {
+                    job.result = item.text("text")
+                }
+            case "turn/completed" where params.object("turn").text("id") == id:
+                finish(&job, turn: params.object("turn"))
+                try save(job, nil)
+                return
+            default: continue
+            }
+        }
+    }
+
+    private var stopRequested = false
+    func respond(allow: Bool) throws {
+        guard let permission else { throw DashboardError.noReply }
+        try rpc.write(["id": permission.id, "result": ["decision": allow ? "accept" : "decline"]])
+        queue.removeFirst()
+    }
+
+    func stop() throws {
+        guard !turnID.isEmpty, !stopRequested else { throw DashboardError.noReply }
+        try rpc.write(["method": "turn/interrupt", "id": "cancel", "params": ["threadId": threadID, "turnId": turnID]])
+        stopRequested = true
+        queue.removeAll()
+    }
+
+    private func finish(_ job: inout Job, turn: Object) {
+        switch turn.text("status") {
+        case "completed":
+            let answer = turn.objects("items").last { $0.text("type") == "agentMessage" && $0.text("phase") != "commentary" }
+            job.result = answer?.text("text") ?? job.result
+            job.stage = job.result?.isEmpty == false ? .finished : .uncertain
+        case "interrupted": job.stage = .stopped
+        case "failed": job.stage = .failed
+        default: job.stage = .uncertain
+        }
+    }
+}

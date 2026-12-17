@@ -1,0 +1,87 @@
+import Foundation
+import SQLite3
+
+// Use one serial owner for each connection. A job and its JSONL cursor are one row.
+final class Store {
+    private var db: OpaquePointer?
+    private let encoder = JSONEncoder()
+
+    init(directory: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true,
+                               attributes: [.posixPermissions: 0o700])
+        let url = directory.appendingPathComponent("dashboard.sqlite")
+        guard directory.resolvingSymlinksInPath().path == directory.standardizedFileURL.path,
+              sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOFOLLOW, nil) == SQLITE_OK
+        else { throw DashboardError.storage }
+        sqlite3_busy_timeout(db, 2500)
+        try run("PRAGMA trusted_schema=OFF")
+        try run("PRAGMA secure_delete=ON")
+        try run("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, body BLOB NOT NULL)")
+        try run("CREATE TABLE IF NOT EXISTS settings(id TEXT PRIMARY KEY, body BLOB NOT NULL)")
+    }
+
+    deinit { sqlite3_close(db) }
+
+    private func run(_ sql: String, id: String? = nil, data: Data? = nil,
+                     read: ((Data) throws -> Void)? = nil) throws {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { throw DashboardError.storage }
+        defer { sqlite3_finalize(statement) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        if let id, sqlite3_bind_text(statement, 1, id, -1, transient) != SQLITE_OK { throw DashboardError.storage }
+        if let data {
+            let rc = data.withUnsafeBytes { sqlite3_bind_blob(statement, 2, $0.baseAddress, Int32($0.count), transient) }
+            guard rc == SQLITE_OK else { throw DashboardError.storage }
+        }
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_DONE: return
+            case SQLITE_ROW:
+                if let read, let bytes = sqlite3_column_blob(statement, 0) {
+                    try read(Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0))))
+                }
+            default: throw DashboardError.storage
+            }
+        }
+    }
+
+    func workspace() throws -> Workspace {
+        var workspace = Workspace()
+        try run("SELECT body FROM settings WHERE id='workspace'") {
+            workspace = try JSONDecoder().decode(Workspace.self, from: $0)
+        }
+        return workspace
+    }
+
+    func save(_ workspace: Workspace) throws {
+        try run("INSERT OR REPLACE INTO settings VALUES(?,?)", id: "workspace", data: encoder.encode(workspace))
+    }
+
+    func jobs() throws -> [Job] {
+        var jobs: [Job] = []
+        try run("SELECT body FROM jobs") { jobs.append(try JSONDecoder().decode(Job.self, from: $0)) }
+        return jobs.sorted { $0.updated > $1.updated }
+    }
+
+    func insert(_ job: Job) throws {
+        try run("INSERT INTO jobs VALUES(?,?)", id: job.id, data: encoder.encode(job))
+    }
+
+    func save(_ job: Job) throws {
+        try run("INSERT OR REPLACE INTO jobs VALUES(?,?)", id: job.id, data: encoder.encode(job))
+    }
+
+    func remove(_ id: String) throws { try run("DELETE FROM jobs WHERE id=?", id: id) }
+
+    func transaction(_ changes: () throws -> Void) throws {
+        try run("BEGIN IMMEDIATE")
+        do {
+            try changes()
+            try run("COMMIT")
+        } catch {
+            try? run("ROLLBACK")
+            throw error
+        }
+    }
+}
