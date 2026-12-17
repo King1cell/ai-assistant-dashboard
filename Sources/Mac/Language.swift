@@ -1,0 +1,113 @@
+import SwiftUI
+
+func tr(_ korean: String, _ english: String) -> String {
+    Locale.preferredLanguages.first?.hasPrefix("ko") == true ? korean : english
+}
+
+extension Stage {
+    var label: String {
+        switch self {
+        case .sending: tr("보내는 중", "Sending")
+        case .running: tr("진행 중", "In progress")
+        case .approval: tr("승인 대기", "Needs approval")
+        case .stopping: tr("중지 요청 중", "Stopping")
+        case .stopped: tr("중지됨", "Stopped")
+        case .finished: tr("완료", "Done")
+        case .failed: tr("실패", "Failed")
+        case .uncertain: tr("접수 확인 필요", "Check receipt")
+        case .unknown: tr("상태 확인 불가", "Status unknown")
+        case .prepared: tr("직접 전달 필요", "Ready to copy")
+        case .delivered: tr("전달됨", "Sent manually")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .finished: "checkmark.circle.fill"
+        case .failed, .uncertain: "exclamationmark.circle"
+        case .unknown: "questionmark.circle"
+        case .approval: "hand.raised"
+        case .stopped, .stopping: "stop.circle"
+        case .prepared, .delivered: "paperplane"
+        default: "clock"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .finished: .brand
+        case .failed: .red
+        case .uncertain, .approval, .prepared: .warning
+        case .running, .sending, .delivered: .blue
+        default: .secondary
+        }
+    }
+}
+
+extension Job {
+    var title: String {
+        if external { return tr("Claude Code 세션", "Claude Code session") + " · " + String((thread ?? "").prefix(6)) }
+        return request?.split(separator: "\n").first.map(String.init) ?? assistant.rawValue
+    }
+
+    var source: String {
+        if external { return tr("터미널에서 시작", "From Terminal") }
+        if assistant.manual { return tr("직접 전달", "Manual handoff") }
+        return tr("앱에서 시작", "From dashboard")
+    }
+}
+
+extension Assistant {
+    var symbol: String {
+        switch self {
+        case .codex: "chevron.left.forwardslash.chevron.right"
+        case .claude: "sun.max.fill"
+        case .gemini: "sparkle"
+        case .muse: "infinity"
+        case .duet: "bubble.left.and.bubble.right"
+        case .dots: "ellipsis"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .codex, .dots: .brand
+        case .claude, .duet: .warning
+        case .gemini: .indigo
+        case .muse: .blue
+        }
+    }
+}
+
+extension Color {
+    static let brand = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.32, green: 0.84, blue: 0.75, alpha: 1)
+            : NSColor(srgbRed: 0.01, green: 0.41, blue: 0.36, alpha: 1)
+    })
+    static let warning = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 1, green: 0.68, blue: 0.38, alpha: 1)
+            : NSColor(srgbRed: 0.66, green: 0.29, blue: 0.07, alpha: 1)
+    })
+    static let surface = Color(nsColor: .textBackgroundColor)
+    static let line = Color.primary.opacity(0.11)
+    static let quiet = Color.primary.opacity(0.68)
+}
+
+extension Profile {
+    var access: String {
+        switch sandbox {
+        case "workspaceWrite": tr("프로젝트 편집", "Workspace write")
+        case "readOnly": tr("읽기 전용", "Read only")
+        case "dangerFullAccess": tr("전체 접근", "Full access")
+        default: sandbox
+        }
+    }
+    var approvals: String {
+        switch approval {
+        case "on-request": tr("요청 시 승인", "On request")
+        case "never": tr("승인 요청 없음", "Never ask")
+        default: approval
+        }
+    }
+}

@@ -1,0 +1,172 @@
+import SwiftUI
+
+struct JobDetail: View {
+    let state: Dashboard
+    let job: Job
+    @State private var result = ""
+    @State private var deleting = false
+    @State private var copied: String?
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Avatar(assistant: job.assistant)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(job.assistant.id).font(.headline)
+                    Text(job.source).foregroundStyle(Color.quiet).font(.system(size: 12))
+                }
+                Spacer()
+                Status(stage: job.displayedStage)
+                if !state.sample && !job.external && !job.resumable {
+                    Button { deleting = true } label: { Image(systemName: "trash").frame(width: 24, height: 24) }
+                        .buttonStyle(.plain).foregroundStyle(Color.quiet).padding(.leading, 6)
+                        .accessibilityLabel(tr("작업 삭제", "Delete task"))
+                }
+            }.padding(.horizontal, 28).padding(.vertical, 18)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(job.title).font(.system(size: 22, weight: .semibold)).lineSpacing(4)
+                            .lineLimit(3).textSelection(.enabled)
+                        HStack(spacing: 12) {
+                            Text(job.updated, format: .dateTime.year().month().day().hour().minute())
+                            if let name = job.attachment { Label(name, systemImage: "paperclip").lineLimit(1) }
+                        }.foregroundStyle(Color.quiet)
+                    }
+                    if job.external { history.disabled(state.sample) }
+                    else {
+                        if let request = job.request, request != job.title || request.count > 45 {
+                            DisclosureGroup(tr("요청 전문", "Full request")) {
+                                Text(request).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+                            }
+                        }
+                        if job.assistant.manual && job.stage != .finished { handoff.disabled(state.sample) }
+                        if state.active == job.id { controls }
+                        if job.stage == .uncertain {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(tr("연결이 끊겼어요. 기존 요청만 다시 확인해요.",
+                                        "Connection lost. Check the original request without resending."))
+                                Button(tr("접수 확인", "Check receipt")) { Task { await state.refresh() } }
+                                    .disabled(state.checking)
+                            }
+                        } else if job.stage == .failed {
+                            Text(tr("작업을 마치지 못했어요. Codex에서 실행 기록을 확인해 주세요.",
+                                    "Task failed. Check the original run in Codex."))
+                        }
+                        if let answer = job.result {
+                            VStack(alignment: .leading, spacing: 16) {
+                                HStack {
+                                    Text(tr("결과", "Result")).font(.system(size: 16, weight: .semibold))
+                                    Spacer()
+                                    copyButton(answer, label: tr("복사", "Copy"))
+                                }
+                                Answer(text: answer)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }.padding(20).background(Color.brand.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                    Divider()
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let model = job.model { InfoLine(tr("모델", "Model"), model) }
+                        if let tokens = job.usage {
+                            Text(job.external ? tr("마지막 응답", "Latest reply") : tr("작업 사용량", "Task usage"))
+                                .font(.headline)
+                            InfoLine(tr("입력 · 출력", "Input · Output"),
+                                     "\(tokens.input.formatted()) · \(tokens.output.formatted()) " + tr("토큰", "tokens"))
+                            if let cached = tokens.cached {
+                                InfoLine(tr("캐시 읽기", "Cache read"), cached.formatted())
+                            }
+                        } else if !job.assistant.manual { InfoLine(tr("사용량", "Usage"), tr("확인 불가", "Unavailable")) }
+                        DisclosureGroup(tr("실행 정보", "Run details")) {
+                            VStack(spacing: 10) {
+                                if let profile = job.profile { InfoLine(tr("설정", "Settings"), profile) }
+                                InfoLine(tr("작업 번호", "Task ID"), job.id)
+                                if let thread = job.thread { InfoLine(tr("세션", "Session"), thread) }
+                                if let turn = job.turn { InfoLine(tr("실행", "Turn"), turn) }
+                            }.padding(.top, 10).font(.system(size: 12))
+                        }
+                    }
+                }.frame(maxWidth: 705, alignment: .leading).padding(30).frame(maxWidth: .infinity)
+            }
+        }
+        .alert(tr("이 작업을 지울까요?", "Delete this task?"), isPresented: $deleting) {
+            Button(tr("취소", "Cancel"), role: .cancel) {}
+            Button(tr("삭제", "Delete"), role: .destructive) { state.remove(job) }
+        } message: { Text(tr("앱에 저장한 요청과 결과가 삭제돼요.", "The local request and result will be removed.")) }
+    }
+
+    @ViewBuilder private var history: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(tr("읽기 전용", "Read only"), systemImage: "eye").font(.headline)
+            Text(tr("원문과 결과는 Claude Code에서 확인하세요.", "Open Claude Code for the conversation and results."))
+                .foregroundStyle(Color.quiet)
+            if let session = job.thread, UUID(uuidString: session) != nil {
+                copyButton("claude --resume " + session, label: tr("재개 명령 복사", "Copy resume command"))
+            }
+            Button(tr("폴더 열기", "Open folder")) { NSWorkspace.shared.open(URL(fileURLWithPath: job.project)) }
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
+        if let permission = state.permission {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(tr("이번 작업을 허용할까요?", "Allow this action?")).font(.headline)
+                if let reason = permission.reason { Text(reason) }
+                Text(permission.action).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                HStack {
+                    Button(tr("거절", "Decline")) { state.control(approve: false) }
+                    Button(tr("이번만 허용", "Allow once")) { state.control(approve: true) }.buttonStyle(.borderedProminent)
+                }
+            }.padding(16).background(Color.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        }
+        HStack {
+            ProgressView().controlSize(.small)
+            Text(job.stage.label)
+            Spacer()
+            if job.turn != nil && job.stage != .stopping {
+                Button(tr("중지", "Stop")) { state.control() }
+            }
+        }
+    }
+
+    @ViewBuilder private var handoff: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(tr("\(job.assistant.id)에서 직접 보내세요.", "Send from \(job.assistant.id).")).font(.headline)
+            HStack {
+                copyButton(job.request ?? "", label: tr("요청 복사", "Copy request"))
+                if job.assistant == .muse, let url = URL(string: "https://muse.ai/") {
+                    Link(tr("Muse 열기", "Open Muse"), destination: url)
+                }
+                if job.stage == .prepared {
+                    Button(tr("보냈어요", "Mark as sent")) {
+                        var sent = job
+                        sent.stage = .delivered
+                        sent.updated = Date()
+                        state.update(sent)
+                    }
+                }
+            }
+            if job.stage == .delivered {
+                Text(tr("결과 붙여넣기", "Paste result")).font(.headline)
+                TextEditor(text: $result).frame(height: 150)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.line))
+                Button(tr("결과 저장", "Save result")) {
+                    var finished = job
+                    finished.stage = .finished
+                    finished.updated = Date()
+                    finished.result = result
+                    state.update(finished)
+                }.buttonStyle(.borderedProminent).disabled(result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    func copyButton(_ text: String, label: String) -> some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            if NSPasteboard.general.setString(text, forType: .string) { copied = label }
+        } label: {
+            Label(copied == label ? tr("복사됨", "Copied") : label, systemImage: copied == label ? "checkmark" : "doc.on.doc")
+        }
+    }
+}
