@@ -2,26 +2,34 @@
 
 [한국어](README.md) · English
 
-A planned macOS app for assigning work to AI assistants, following tasks already running in a terminal, and checking usage across subscriptions.
+Review existing Claude Code sessions, assign a task to Codex and check quota and results in one macOS app.
 
-**Design stage.** There is no runnable app or installer yet. We plan to open the repository after the first verified demo and develop the companion skill in the same repository.
+**Development build** · [Validation notes in Korean](docs/demo-validation.md) · [Milestones](docs/mvp-plan.md)
 
-## What should happen when you delegate work?
+## Build and run
 
-Suppose you ask an agent to have Gemini research a change and Codex implement it. You should be able to see who received each file, which tasks are waiting for approval, and how much usage each step incurred. You can pick the assistants yourself or let an agent delegate through a local skill within the permissions you set.
+Use macOS 14 or later with Apple developer tools and Swift 5.9 or later. Run these commands at the repository root.
 
-We plan to verify submission, result retrieval, scheduling, and cancellation separately for Meta Muse, Claude Duet, and ChatGPT Dots.
+```sh
+Scripts/native.sh check --legacy-driver
+Scripts/native.sh build --legacy-driver
+open ".codex/work/AI Assistant Dashboard.app"
+```
 
-## First demo goals
+On the tested Apple Silicon Mac, the default driver stopped before compilation with Swift 6.4.4. The compatibility flag worked there. Omit `--legacy-driver` on a working default toolchain. Keep the ad hoc signed app in its build folder. macOS may ask for permission to access a removable volume.
 
-| Scenario | What we need to verify |
-|---|---|
-| Claude Code is already reviewing a change in a terminal | Opening the app shows where the review started without starting another run. |
-| You ask Codex to summarize meeting notes | The app retrieves a real result using the existing desktop settings. |
-| You reopen the app | Both tasks are restored once. No request is sent again. |
-| You check usage | Viewing status and remaining allowances triggers zero extra model calls. Unknown limits stay unknown. |
+## Try it
 
-The proposed MVP adds two-way delegation between Claude Code and Codex, Gemini through Antigravity only, manual handoffs to personal assistants, local assignment suggestions, and weekly scheduling. Suggestions should run without invoking another model. Automatic retries default to zero. A run reported by both the skill and the terminal should count only once.
+- **Preview** shows sample tasks with light and dark appearances without connecting an account.
+- Use **Choose folder** to observe Claude Code sessions. Open **Sample project** to use the bundled `Examples` folder. Existing sessions are read only.
+- Choose **New task**, Codex and **Sample notes**. For your own attachment, pick a UTF-8 text or Markdown file up to 64 KB inside the connected folder. Preview the exact message. **Review settings** opens a single desktop Codex session. **Assign** sends a real request using your subscription.
+- Read the response and check **Usage**. Shortcuts include `⌘N`, `⌘F` and `⌘R` for writing, finding and refreshing.
+
+The app uses the Codex executable bundled with the desktop app and requires ChatGPT sign-in. Real approval and cancellation paths still need validation. Gemini quota is read only through Antigravity. Muse, Duet and Dots support manual copying, marking a request as sent and pasting the result.
+
+Local SQLite data lives under `.codex/work/DashboardData/`. The app retains external session metadata for 30 days. Turn off observation or clear external history under **Connections**. Requests and results saved through the app can be deleted separately. Keep this unencrypted database private.
+
+The companion skill, automatic assignment and weekly scheduling are planned. Repository publication awaits a full desktop run with removable volume access.
 
 ## Project documents
 
