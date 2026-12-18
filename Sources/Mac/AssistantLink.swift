@@ -11,8 +11,24 @@ struct AssistantLink: View {
            "Check the address and Ego Lite profile. No other account was opened.")
     }
 
+    static var duetFailure: String {
+        tr("Duet 앱을 열 수 없어요. 설치 상태를 확인해 주세요.",
+           "Could not open Claude Duet. Check the installed app.")
+    }
+
     var body: some View {
-        if let url = identity.destination(for: assistant) {
+        if assistant == .duet, let duet = DuetApp.installed() {
+            Button {
+                opening = true
+                Task {
+                    failed = !(await duet.open())
+                    opening = false
+                }
+            } label: {
+                Label(tr("Duet 앱 열기", "Open Duet app"), systemImage: "macwindow")
+            }.disabled(opening)
+                .alert(Self.duetFailure, isPresented: $failed) { Button(tr("확인", "OK")) {} }
+        } else if let url = identity.destination(for: assistant) {
             Button {
                 opening = true
                 Task {

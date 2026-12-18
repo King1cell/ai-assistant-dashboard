@@ -87,6 +87,7 @@ struct ChatInput: View {
                 let selected = !state.draft.automatic && state.draft.assistant == agent
                 Button { select(agent) } label: {
                     Label(state.name(agent) + (agent.browserChat ? " · " + (agent == .muse ? "Muse" : "Dots") :
+                                                agent == .duet && DuetApp.installed() != nil ? tr(" · Mac 앱", " · Mac app") :
                                                 agent.personal ? tr(" · 직접 전달", " · Manual") :
                                                 agent == .gemini ? " · Antigravity" : ""),
                           systemImage: selected ? "checkmark" : agent.symbol)
@@ -174,6 +175,10 @@ struct Composer: View {
                                "Check Ego Lite and the specific Dots conversation link."))
                         .foregroundStyle(Color.warning)
                 }
+            } else if agent == .duet, let duet = DuetApp.installed(), duet.draftService != nil {
+                Label(tr("Duet 앱에서 초안을 확인하고 직접 보내세요.",
+                         "Review and send the draft in Claude Duet."), systemImage: "macwindow")
+                    .foregroundStyle(Color.quiet)
             } else if agent.personal {
                 Text(tr("복사한 요청을 해당 앱에서 직접 보내세요.", "Copy the request and send it from the assistant’s app."))
                     .foregroundStyle(Color.quiet)
@@ -187,8 +192,10 @@ struct Composer: View {
                         tr("1명 · 1회 실행 · 재시도 없음", "1 assistant · 1 run · No retries")).foregroundStyle(Color.quiet)
                 Spacer()
                 Button(tr("닫기", "Close")) { state.composing = false }.keyboardShortcut(.cancelAction)
-                Button(agent.browserChat ? tr("보내기", "Send") : agent.personal ? tr("요청 준비", "Prepare") : tr("맡기기", "Assign")) {
-                    Task { await state.send() }
+                let duet = agent == .duet ? DuetApp.installed() : nil
+                Button(duet?.draftService != nil ? tr("Duet에 초안 열기", "Open draft in Duet") :
+                       agent.browserChat ? tr("보내기", "Send") : agent.personal ? tr("요청 준비", "Prepare") : tr("맡기기", "Assign")) {
+                    Task { await state.send(duet: duet) }
                 }.keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)
                     .disabled(!state.canSubmit)
             }.controlSize(.large)

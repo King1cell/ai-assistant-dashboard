@@ -59,7 +59,13 @@ struct AgentGrid: View {
                         .contextMenu {
                             if agent.personal && !state.sample {
                                 Button(tr("비서 설정", "Assistant settings")) { editing = agent }
-                                if let url = state.identity(agent).destination(for: agent) {
+                                if agent == .duet, let duet = DuetApp.installed() {
+                                    Button(tr("Duet 앱 열기", "Open Duet app")) {
+                                        Task {
+                                            if !(await duet.open()) { state.notice = AssistantLink.duetFailure }
+                                        }
+                                    }
+                                } else if let url = state.identity(agent).destination(for: agent) {
                                     Button(tr("기존 비서 열기", "Open assistant")) {
                                         let identity = state.identity(agent)
                                         Task {
@@ -146,14 +152,19 @@ struct IdentityEditor: View {
                 }
                 if syncing { syncStatus }
             }
-            Text(tr("기존 비서 주소", "Assistant link")).font(.headline)
-            TextField(Identity().destination(for: assistant)?.absoluteString ?? "", text: $identity.address).disabled(busy)
-            HStack {
-                Text(tr("에고라이트 프로필", "Ego Lite profile"))
-                TextField(assistant == .muse ? tr("프로필 이름 필수", "Profile name required") : tr("기본 프로필", "Default profile"),
-                          text: Binding(get: { identity.egoProfile ?? "" }, set: { identity.egoProfile = $0 })).disabled(busy)
+            if assistant == .duet, let duet = DuetApp.installed() {
+                HStack {
+                    Label("Claude Duet " + duet.version, systemImage: "macwindow")
+                    Spacer()
+                    AssistantLink(identity: identity, assistant: assistant)
+                }
+                DisclosureGroup(tr("보고서 대화 · 선택 사항", "Report chat · Optional")) {
+                    webConnection
+                }
+            } else {
+                webConnection
+                AssistantLink(identity: identity, assistant: assistant)
             }
-            AssistantLink(identity: identity, assistant: assistant)
             Text(tr("내 지침", "My instructions")).font(.headline)
             TextEditor(text: $identity.instructions).disabled(syncing).frame(height: syncing ? 70 : 105).padding(6)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))
@@ -185,6 +196,16 @@ struct IdentityEditor: View {
                 state.editingProfile = false
                 Task { await state.syncProfiles() }
             }
+    }
+
+    @ViewBuilder private var webConnection: some View {
+        Text(tr("기존 비서 주소", "Assistant link")).font(.headline)
+        TextField(Identity().destination(for: assistant)?.absoluteString ?? "", text: $identity.address).disabled(busy)
+        HStack {
+            Text(tr("에고라이트 프로필", "Ego Lite profile"))
+            TextField(assistant == .muse ? tr("프로필 이름 필수", "Profile name required") : tr("기본 프로필", "Default profile"),
+                      text: Binding(get: { identity.egoProfile ?? "" }, set: { identity.egoProfile = $0 })).disabled(busy)
+        }
     }
 
     @ViewBuilder private var syncStatus: some View {

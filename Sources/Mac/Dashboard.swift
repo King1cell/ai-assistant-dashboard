@@ -621,7 +621,7 @@ enum Screen: Equatable {
         return !checking && reviewed && (draft.assistant != .codex || inspection?.exhausted == false)
     }
 
-    func send() async {
+    func send(duet: DuetApp? = nil) async {
         guard canSubmit, let path = draftPath, workspace.includes(path), let store else { return }
         guard readable(path) else {
             draftError = tr("폴더를 열 수 없어요.", "Folder unavailable.")
@@ -663,6 +663,10 @@ enum Screen: Equatable {
                 job.request = message
                 try store.insert(job)
                 try reveal(job)
+                if draft.assistant == .duet, let duet, duet.draftService != nil, !(await duet.prepare(message)) {
+                    notice = tr("Duet 초안을 확인할 수 없어요. 요청을 복사해 직접 전달할 수 있어요.",
+                                "Could not confirm the Duet draft. Copy the request to send it manually.")
+                }
                 return
             }
             active = job.id

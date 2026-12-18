@@ -29,7 +29,7 @@ On the tested Apple Silicon Mac, the default driver stopped before compilation w
 
 [Live session checks for three assistants (Korean)](docs/handoffs.md#대화-재개-검증)
 
-The app uses the Codex executable bundled with the desktop app and requires ChatGPT sign-in. Tool approvals still need live verification. Claude Code uses its signed-in CLI. Gemini execution and quota checks go through Antigravity only. Duet requests and results still require manual transfer.
+The app uses the Codex executable bundled with the desktop app and requires ChatGPT sign-in. Tool approvals still need live verification. Claude Code uses its signed-in CLI. Gemini execution and quota checks go through Antigravity only. Select **Claude Duet · Mac app** and **Open draft in Duet** to hand off a draft through the installed Mac app. Review and send it there, then mark it as sent and register the answer in the dashboard. Opening the app does not enable report collection or forwarding. If the macOS service is unavailable, use **Copy request**.
 
 **Stop and recover** · Wait for **Stopped** before sending a follow-up with **Resume**. An unconfirmed stop can mean the task is still running. Use **Check receipt** for Codex or **Find existing answer** for Claude Code and Gemini to look up a missing reply without submitting again. [Live checks in Korean](docs/handoffs.md#실행-중지와-복구)
 

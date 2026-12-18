@@ -20,7 +20,7 @@ struct Identity: Codable, Equatable {
         switch assistant {
         case .dots: home = "https://chatgpt.com/dots"; hosts = ["chatgpt.com"]
         case .muse: home = "https://muse.ai/"; hosts = ["muse.ai", "www.muse.ai"]
-        case .duet: home = "https://claude.ai/"; hosts = ["claude.ai"]
+        case .duet: home = "https://claude.ai/duet"; hosts = ["claude.ai"]
         default: return nil
         }
         guard let url = URL(string: address.isEmpty ? home : address),
