@@ -23,6 +23,7 @@ enum LocalTool {
         return nil
     }
 
+    static var egoBrowser: URL? { binary("ego-browser") }
     static var claude: URL? { binary("claude") }
     static var antigravity: URL? { binary("agy") }
 

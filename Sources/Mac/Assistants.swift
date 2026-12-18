@@ -60,7 +60,14 @@ struct AgentGrid: View {
                             if agent.manual && !state.sample {
                                 Button(tr("비서 설정", "Assistant settings")) { editing = agent }
                                 if let url = state.identity(agent).destination(for: agent) {
-                                    Link(tr("기존 비서 열기", "Open assistant"), destination: url)
+                                    Button(tr("기존 비서 열기", "Open assistant")) {
+                                        let identity = state.identity(agent)
+                                        Task {
+                                            if !(await AssistantLink.open(url, profile: identity.browserProfile)) {
+                                                state.notice = AssistantLink.failure
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -119,9 +126,14 @@ struct IdentityEditor: View {
             }
             Text(tr("기존 비서 주소", "Assistant link")).font(.headline)
             TextField(Identity().destination(for: assistant)?.absoluteString ?? "", text: $identity.address)
-            if let url = identity.destination(for: assistant) {
-                Link(tr("기존 비서 열기", "Open assistant"), destination: url)
+            if assistant == .muse {
+                HStack {
+                    Text(tr("에고라이트 프로필", "Ego Lite profile"))
+                    TextField(tr("비우면 기본 브라우저", "Blank for default browser"),
+                              text: Binding(get: { identity.egoProfile ?? "" }, set: { identity.egoProfile = $0 }))
+                }
             }
+            AssistantLink(identity: identity, assistant: assistant)
             Text(tr("내 지침", "My instructions")).font(.headline)
             TextEditor(text: $identity.instructions).frame(height: 105).padding(6)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))

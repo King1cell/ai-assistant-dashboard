@@ -5,6 +5,12 @@ struct Identity: Codable, Equatable {
     var avatar: Data?
     var instructions = ""
     var address = ""
+    var egoProfile: String?
+
+    var browserProfile: String? {
+        guard let value = egoProfile?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value
+    }
 
     func destination(for assistant: Assistant) -> URL? {
         let home: String

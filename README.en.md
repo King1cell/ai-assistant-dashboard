@@ -33,7 +33,7 @@ Local SQLite data lives under `.codex/work/DashboardData/`. The app retains exte
 
 [The project skill](.agents/skills/assistant-dashboard/SKILL.md) lets Claude Code and Codex propose a task for each other or Gemini. Review the exact request under **Needs attention**. Retrieve the result from the original conversation. Quit the previous app before rebuilding the app and CLI together. Only one direct assignment runs at a time. There are no automatic retries.
 
-An animated ring marks active assistants. **Assistant settings** stores names, pictures, instructions and links locally. **Usage → Auxiliary** separates recognised Obsidian logging sessions. Recommendations use local rules. Unattended routing and weekly scheduling are planned.
+An animated ring marks active assistants. **Assistant settings** stores names, pictures, instructions and links locally. For Muse, enter an exact Ego Lite profile name under **Assistant settings** to open that account. Leave it blank for the default browser. **Usage → Auxiliary** separates recognised Obsidian logging sessions. Recommendations use local rules. Unattended routing and weekly scheduling are planned.
 
 **Usage** · In one matched comparison, both the app and a direct Codex request used 21,914 input tokens. Local session hooks can independently invoke other assistants. See [measurements and limitations](docs/demo-validation.md).
 

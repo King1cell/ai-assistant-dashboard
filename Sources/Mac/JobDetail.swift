@@ -188,9 +188,7 @@ struct JobDetail: View {
             Text(tr("\(job.assistant.id)에서 직접 보내세요.", "Send from \(job.assistant.id).")).font(.headline)
             HStack {
                 copyButton(job.request ?? "", label: tr("요청 복사", "Copy request"))
-                if let url = state.identity(job.assistant).destination(for: job.assistant) {
-                    Link(tr("기존 비서 열기", "Open assistant"), destination: url)
-                }
+                AssistantLink(identity: state.identity(job.assistant), assistant: job.assistant)
                 if job.stage == .prepared {
                     Button(tr("보냈어요", "Mark as sent")) {
                         var sent = job
