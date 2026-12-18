@@ -2,7 +2,7 @@
 
 [한국어](README.md) · English
 
-Review Claude Code sessions across projects, assign tasks to Claude Code, Codex and Gemini and check results and quota in one macOS app.
+Keep a separate chat history for each project on your Mac. Assign work to Claude Code, Codex or Gemini and track progress, token usage and quota alongside the conversation.
 
 **[Four handoff routes verified](docs/handoffs.md)** · [Validation notes in Korean](docs/demo-validation.md) · [Milestones](docs/mvp-plan.md)
 
@@ -21,11 +21,13 @@ On the tested Apple Silicon Mac, the default driver stopped before compilation w
 ## Try it
 
 - **Preview** shows sample tasks with light and dark appearances without connecting an account.
-- Start in **General** with `⌘N`. A new task from **All tasks** defaults to General, which uses `.codex/work/General/`.
-- Add multiple folders with **Projects +** or `⌘O`. The app observes existing Claude Code sessions in those folders in read-only mode. **All tasks** combines connected projects. Select a folder to filter the list. The app remembers your selection. Each project keeps separate drafts and attachments until you quit.
-- Open **Manage projects** and choose **Sample project**, or select `Examples` in the sidebar if already connected.
-- Choose **New task**, Codex and **Sample notes**. For your own attachment, pick a UTF-8 text or Markdown file up to 64 KB inside the connected folder. Preview the exact message. **Review settings** opens a single desktop Codex session. **Assign** sends a real request using your subscription.
-- Read the response and check **Usage**. Shortcuts include `⌘N`, `⌘F` and `⌘R` for writing, finding and refreshing.
+- Start in **General** or add folders with `⌘O`. Open **New chat** with `⌘N` or the **+** next to a project. Search messages with `⌘F`. The app restores the last conversation for each project. Unsent drafts and attachments stay in memory until you quit.
+- Choose an assistant in the message box or use **Auto assign**. Local rules favor Gemini for research, Claude Code for review and Codex for implementation. Follow-ups favor the previous assistant. No planner model is called.
+- Press `Enter` to review the message and settings, then **Assign** to send once. Reviewing a Codex request opens or resumes a session. Runs use your subscription. Select **New session** to start fresh. When switching assistants, **Include the previous response** is optional and off by default.
+- Select a task on the right to find its message. Usage and auxiliary sessions are shown separately. Use `⌥⌘I` to toggle the panel and `⌘R` to refresh quota. Filter **All tasks** by project to inspect activity across chats.
+- Try **Manage projects → Sample project** or select `Examples` if already connected. Choose **+ → Sample notes** in a new chat. You can attach a UTF-8 text or Markdown file of up to 64 KB inside a connected project. General uses `.codex/work/General/`.
+
+[Live session checks for three assistants (Korean)](docs/handoffs.md#대화-재개-검증)
 
 The app uses the Codex executable bundled with the desktop app and requires ChatGPT sign-in. Real approval and cancellation paths still need validation. Claude Code uses its signed-in CLI. Gemini execution and quota checks go through Antigravity only. Muse, Duet and Dots support manual copying, marking a request as sent and pasting the result.
 
@@ -41,7 +43,7 @@ An animated ring marks active assistants. **Assistant settings** stores names, p
 
 The detailed documents are in Korean.
 
-- [Product requirements v0.8 and 17 acceptance criteria](docs/requirements.md)
+- [Product requirements v0.9 and 21 acceptance criteria](docs/requirements.md)
 - [MVP milestones and effort estimates](docs/mvp-plan.md)
 - [Open decisions and recommendations](docs/mvp-decisions.md)
 - [Code reuse and implementation choices for OFFICESTRA and Codealong](docs/source-reuse.md)
