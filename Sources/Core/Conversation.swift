@@ -30,14 +30,14 @@ struct Conversation: Identifiable {
     }
 
     func previousSession(for assistant: Assistant) -> Job? {
-        guard !assistant.personal, let job = turns.last(where: { $0.assistant == assistant }),
+        guard !assistant.personal, let job = turns.last(where: { $0.assistant == assistant && $0.coordination?.role != .helper }),
               job.canContinue, let thread = job.thread, UUID(uuidString: thread) != nil,
               assistant != .codex || job.turn != nil else { return nil }
         return job
     }
 
     func previousAnswer(for assistant: Assistant) -> String? {
-        guard last.stage == .finished, last.assistant != assistant else { return nil }
+        guard last.stage == .finished, last.coordination?.role != .helper, last.assistant != assistant else { return nil }
         return last.result
     }
 

@@ -54,6 +54,7 @@ struct Job: Identifiable, Codable, Equatable {
     var conversation: String?
     var created: Date?
     var automatic: Bool?
+    var coordination: Coordination?
     var resumed: Bool?
     var stopRequested: Bool?
     var messageDigest: Data?

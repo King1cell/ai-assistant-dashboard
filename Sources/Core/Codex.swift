@@ -25,6 +25,7 @@ struct Profile: Equatable {
 struct Inspection {
     var model: String?
     var profile: Profile?
+    var accountSettings: Data?
     var limits: [Limit] = []
     var exhausted = false
     var checked = Date()
@@ -79,7 +80,9 @@ struct Permission {
         }
         let bytes = try JSONSerialization.data(withJSONObject: ["settings": config, "account": account],
                                                 options: [.sortedKeys])
-        return (info, Data(SHA256.hash(data: bytes)))
+        let fingerprint = Data(SHA256.hash(data: bytes))
+        info.accountSettings = fingerprint
+        return (info, fingerprint)
     }
 
     // Browsing and quota refresh never open a thread, even an ephemeral one.

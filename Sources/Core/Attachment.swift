@@ -24,6 +24,7 @@ struct Attachment {
 struct Draft {
     var assistant = Assistant.codex
     var automatic = true
+    var collaborate = false
     var freshSession = false
     var request = ""
     var attachment: Attachment?
