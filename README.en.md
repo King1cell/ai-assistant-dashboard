@@ -42,6 +42,8 @@ The app uses the Codex executable bundled with the desktop app and requires Chat
 
 Filter **Usage** by project, period and model. Tasks, auxiliary calls and terminal sessions have separate totals. Terminal usage covers only the latest response per observed session. Unresolved counts and missing reports stay out of token totals.
 
+The dashboard shows remaining five-hour, weekly and model-specific allowances from Claude Code’s [`/usage` report](https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport). Missing reports stay unknown. For Claude Code and Codex sessions it launches, the dashboard sets `OBSIDIAN_LOG_HOOK=1` so compatible session loggers skip the extra summary. It leaves other apps and their settings unchanged.
+
 Local SQLite data lives under `.codex/work/DashboardData/`. The app retains external session metadata for 30 days. Turn off observation or clear external history per folder under **Manage projects**. Requests and results saved through the app can be deleted separately. Keep this unencrypted database private.
 
 [The project skill](.agents/skills/assistant-dashboard/SKILL.md) lets Claude Code and Codex propose a task for each other or Gemini. Review the exact request under **Needs attention**. Retrieve the result from the original conversation. Quit the previous app before rebuilding the app and CLI together. Only one direct assignment runs at a time. There are no automatic retries.
