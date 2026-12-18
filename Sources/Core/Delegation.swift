@@ -63,7 +63,7 @@ extension Store {
         try transaction {
             guard try workspace().includes(project) else { throw DashboardError.blocked }
             if let saved = try job(id.uuidString) {
-                guard saved.delegation == proposal.delegation, saved.project == project,
+                guard saved.step == nil, saved.delegation == proposal.delegation, saved.project == project,
                       saved.assistant == to, saved.request == text else { throw DashboardError.changed }
                 result = saved
             } else {
@@ -76,10 +76,11 @@ extension Store {
 
     func confirm(_ next: Job) throws {
         guard [.sending, .stopped].contains(next.stage), let saved = try job(next.id),
-              saved.stage == .requested, saved.delegation != nil,
+              saved.stage == .requested, saved.proposal, saved.step == next.step, saved.conversation == next.conversation,
               saved.delegation == next.delegation, saved.project == next.project,
               saved.assistant == next.assistant, saved.request == next.request,
               try workspace().includes(saved.project) else { throw DashboardError.changed }
+        if next.stage == .sending { try verifyInputs(next) }
         try save(next)
     }
 }

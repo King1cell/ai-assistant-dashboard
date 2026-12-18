@@ -46,6 +46,9 @@ struct Job: Identifiable, Codable, Equatable {
     var cursor: Cursor?
     var profile: String?
     var delegation: Delegation?
+    var step: PlanStep?
+    var toolApprovals: Int?
+    var toolDeclines: Int?
     var auxiliary: Auxiliary?
     var historyVersion: Int?
     var conversation: String?

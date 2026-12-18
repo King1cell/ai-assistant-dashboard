@@ -16,6 +16,21 @@ struct Workspace: Codable {
     var lastChats: [String: String] = [:]
     var lookups = 0
     var submissions = 0
+    // Only the exhaustion deadlines are needed for offline recommendations.
+    private var blockedUntil: [String: Date] = [:]
+
+    func exhausted(_ agent: Assistant) -> Bool {
+        (blockedUntil[agent.id] ?? .distantPast) > Date()
+    }
+
+    mutating func recordQuota(_ limits: [Limit], for agent: Assistant, blocked: Bool = false) {
+        let deadlines = limits.filter { $0.remaining == 0 }.map { $0.resets ?? Date.distantFuture }
+        if !deadlines.isEmpty || blocked {
+            blockedUntil[agent.id] = deadlines.max() ?? .distantFuture
+        } else if !limits.isEmpty {
+            blockedUntil.removeValue(forKey: agent.id)
+        }
+    }
 
     init(folder: String? = nil, observing: Bool = false, since: Date = .distantPast) {
         if let folder {
@@ -24,7 +39,7 @@ struct Workspace: Codable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case projects, folder, lookups, submissions, cleared, lastChats }
+    private enum CodingKeys: String, CodingKey { case projects, folder, lookups, submissions, cleared, lastChats, blockedUntil }
     private enum LegacyKeys: String, CodingKey { case observing, since }
 
     init(from decoder: Decoder) throws {
@@ -32,6 +47,7 @@ struct Workspace: Codable {
         folder = try data.decodeIfPresent(String.self, forKey: .folder)
         lookups = try data.decodeIfPresent(Int.self, forKey: .lookups) ?? 0
         submissions = try data.decodeIfPresent(Int.self, forKey: .submissions) ?? 0
+        blockedUntil = try data.decodeIfPresent([String: Date].self, forKey: .blockedUntil) ?? [:]
         lastChats = try data.decodeIfPresent([String: String].self, forKey: .lastChats) ?? [:]
         cleared = try data.decodeIfPresent([String: Date].self, forKey: .cleared) ?? [:]
         if let saved = try data.decodeIfPresent([Project].self, forKey: .projects) {

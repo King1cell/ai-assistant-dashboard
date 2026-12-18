@@ -23,7 +23,8 @@ struct Conversation: Identifiable {
         let local = records.filter { $0.project == project && !$0.external && $0.auxiliary == nil }
         return Dictionary(grouping: local, by: \.chatID).map { key, jobs in
             Self(id: key, project: project, turns: jobs.sorted {
-                $0.started == $1.started ? $0.id < $1.id : $0.started < $1.started
+                if let a = $0.step, let b = $1.step, a.group == b.group { return a.number < b.number }
+                return $0.started == $1.started ? $0.id < $1.id : $0.started < $1.started
             })
         }.sorted { $0.last.started > $1.last.started }
     }

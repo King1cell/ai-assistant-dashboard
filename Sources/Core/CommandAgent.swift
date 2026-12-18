@@ -8,6 +8,7 @@ struct CommandReview: Equatable {
     let model: String
     let effort: String
     let settings: Data
+    var commandWildcard = false
 
     static func inspect(_ assistant: Assistant, at folder: URL) throws -> Self {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -41,8 +42,20 @@ struct CommandReview: Equatable {
                   let model = info.text("id"), model.lowercased().hasPrefix("gemini-"),
                   !((try? Limit.gemini(folder: folder)) ?? []).contains(where: { $0.remaining == 0 })
             else { throw DashboardError.blocked }
+            // A pre-authorized command may never reach the ACP permission handler.
+            // Compare only the relevant policy, excluding unrelated workspace history.
+            let file = home.appendingPathComponent(".gemini/antigravity-cli/settings.json")
+            var policy = Object()
+            if FileManager.default.fileExists(atPath: file.path) {
+                guard let values = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? Object
+                else { throw DashboardError.changed }
+                policy = values.filter { ["permissions", "agentMode", "toolPermission"].contains($0.key) }
+            }
+            let bytes = try JSONSerialization.data(withJSONObject: policy, options: .sortedKeys)
+            let allowed = policy.object("permissions")["allow"] as? [String] ?? []
             return Self(assistant: assistant, folder: folder, executable: url, model: model,
-                        effort: info.text("effort") ?? "", settings: Data())
+                        effort: info.text("effort") ?? "", settings: Data(SHA256.hash(data: bytes)),
+                        commandWildcard: allowed.contains("command(*)"))
         default: throw DashboardError.blocked
         }
     }

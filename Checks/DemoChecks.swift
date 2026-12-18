@@ -86,6 +86,7 @@ import Foundation
         try await verifyDelivery(project: project, directory: root.appendingPathComponent("delivery"))
         try verifyProjects(at: root)
         try verifyHandoff(at: root)
+        try verifyCollaboration(at: root)
         try verifyUsage()
         try verifyChats(at: root)
         try verifyPersonalChat(at: root)
