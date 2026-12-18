@@ -15,9 +15,12 @@ enum Feed: String, Codable, CaseIterable, Identifiable {
         }
         let post = text.contains(#/https:\/\/([\w-]+\.)?(instagram\.com|threads\.(net|com))\/(p|reels?|share|stories|@[^\/\s]+\/post)\//#)
         if message.author == "user" { return post }
-        return message.author == "assistant" && (post ||
+        guard message.author == "assistant" else { return false }
+        if text.hasPrefix("[아침 브리핑]") { return self == .muse }
+        if mentions(["예약된 작업 보기", "view scheduled task"]) { return false }
+        return post ||
             ((self == .instagram || mentions(["인스타", "스레드", "쓰레드", "instagram", "threads"])) &&
-                mentions(["트렌드", "동향", "최신", "인기", "소식", "브리핑", "trend", "latest", "briefing"])))
+                mentions(["트렌드", "동향", "최신", "인기", "소식", "브리핑", "trend", "latest", "briefing"]))
     }
 }
 

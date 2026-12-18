@@ -5,7 +5,8 @@ enum EgoSession {
     static func open(_ url: URL, profile: String, folder: URL) throws -> Bool {
         guard let executable = LocalTool.egoBrowser, !profile.isEmpty, profile.utf8.count <= 256,
               url.absoluteString.utf8.count <= 2048,
-              Assistant.allCases.contains(where: { Identity(address: url.absoluteString).destination(for: $0) == url }) else { return false }
+              Assistant.allCases.contains(where: { Identity(address: url.absoluteString).destination(for: $0) == url }) ||
+                SocialPost.collect([url.absoluteString]).first?.url == url else { return false }
         let parameters = try JSONEncoder().encode([profile, url.absoluteString])
         let script = """
         const [profile, url] = \(String(decoding: parameters, as: UTF8.self))

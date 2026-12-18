@@ -37,5 +37,15 @@ extension DemoChecks {
         try require(try reopened.briefing().feeds[Feed.muse.id]?.cursor == privateNote.id &&
                     db.claimNews(news.key(for: .muse)) && !reopened.claimNews(news.key(for: .muse)),
                     "R24 no duplicate forwarding after reopening")
+        let setup = WebMessage(id: "setup", text: "인스타그램 트렌드 조사 예약\n예약된 작업 보기", author: "assistant")
+        let daily = WebMessage(id: "daily", text: "[아침 브리핑] 인스타그램·스레드 최신 트렌드\nhttps://www.instagram.com/reel/example/", author: "assistant")
+        try require(try inbox.advance(.muse, messages: [setup, daily, daily]) == [daily],
+                    "R25 forward one new morning original with links, skip the schedule card")
+        let posts = SocialPost.collect(["https://instagram.com/p/sample/?share=test",
+                                        "https://www.instagram.com/p/sample/", daily.text,
+                                        "https://www.threads.net/@example/post/demo", "https://example.org/unrelated"])
+        try require(posts.map(\.url.absoluteString) == ["https://www.instagram.com/p/sample/",
+                            "https://www.instagram.com/reel/example/", "https://www.threads.com/@example/post/demo"],
+                    "R26 photo, reel and Threads post links without tracking or duplicates")
     }
 }

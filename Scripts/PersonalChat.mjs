@@ -12,7 +12,7 @@ const unknown = { status: "uncertain" }
 let attempted = false
 
 // Page context. Never return HTML, storage, account state or transport credentials.
-function readPage({ service, expected }) {
+function readPage({ service, expected, bulletin }) {
     if (location.origin + location.pathname !== expected) throw Error("Conversation changed")
     const muse = service === "muse"
     const selector = muse ? "[data-message-id][data-message-role]" :
@@ -38,8 +38,12 @@ function readPage({ service, expected }) {
             node.matches('[aria-busy=true],[data-is-streaming=true]')
         // Muse includes a separate accessible speaker label inside the user bubble.
         const paragraphs = muse && author === "user" ? [...node.querySelectorAll(".hatch-chat-groupable-bubble p[dir=auto]")] : []
-        const body = paragraphs.length ? paragraphs.map(p => p.innerText).join("\n").trim() : content?.innerText?.trim() || ""
-        const links = muse && author === "user" ? [...node.querySelectorAll("a[href]")]
+        let body = paragraphs.length ? paragraphs.map(p => p.innerText).join("\n").trim() : content?.innerText?.trim() || ""
+        if (muse && author === "user" && !body) {
+            // Some shared links only appear in the accessible message label.
+            body = node.innerText.replace(/^(사용자 메시지|User message|나|You):\s*/i, "").trim()
+        }
+        const links = muse && bulletin ? [...node.querySelectorAll("a[href]")]
             .filter(link => /^https:\/\/([\w-]+\.)?(instagram\.com|threads\.(com|net))\//i.test(link.href))
             .map(link => link.href).filter(url => !body.includes(url)) : []
         return { id, author, text: [body, ...links].filter(Boolean).join("\n"), busy }
@@ -65,7 +69,7 @@ async function perform() {
         service === "dots" ? "article[data-message-id]" : "[data-testid=assistant-message]"
     await page.waitForFunction(q => !!document.querySelector(q), item, { timeout: 15000 })
     await page.snapshot()
-    if (source === "instagram" && muse) {
+    if ((source === "instagram" || source === "shared.instagram") && muse) {
         await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="hatch-thread-row"]')]
             .some(row => /Instagram/.test(row.innerText) && /읽기 전용|read.only/i.test(row.innerText)), undefined, {timeout: 9000})
         await page.snapshot()
@@ -86,11 +90,21 @@ async function perform() {
         if (channel.origin !== allowed.origin) return blocked
         expected = channel.origin + channel.pathname
     }
-    const read = () => page.evaluate(readPage, { service, expected })
+    const read = () => page.evaluate(readPage, { service, expected, bulletin: !sending && source !== "receipt" })
     await page.waitForFunction(q => [...document.querySelectorAll(q)].some(e => e.innerText.trim().length > 0 &&
         !e.querySelector('[aria-busy=true]')), item, {timeout: 8000})
     const before = await read()
     if (!before.length) return blocked
+    if (!sending && muse && (source === "shared.muse" || source === "shared.instagram")) {
+        // Read only post links shared by the user. This view never advances a feed cursor.
+        const posts = new Set()
+        const pattern = /https:\/\/(?:www\.|m\.)?(?:instagram\.com\/(?:p|reels?)\/[\w-]+|threads\.(?:net|com)\/@[\w.]+\/post\/[\w-]+)(?=[/?#\s)\]>,]|$)/gi
+        for (const row of before.reverse()) {
+            if (row.author !== "user") continue
+            for (const match of row.text.matchAll(pattern)) posts.add(match[0])
+        }
+        return { status: "read", posts: [...posts] }
+    }
     if (!sending && source === "receipt") {
         // A read-only lookup can propose an answer, never send a second turn.
         function candidate(rows) {

@@ -50,6 +50,7 @@ struct WebReceipt: Decodable {
     let status: Status
     var answer: String?
     var messages: [WebMessage]?
+    var posts: [String]?
 }
 
 extension EgoSession {
