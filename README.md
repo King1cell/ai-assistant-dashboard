@@ -2,9 +2,9 @@
 
 한국어 · [English](README.en.md)
 
-Mac에서 여러 프로젝트의 Claude Code 작업을 모아 보고 Codex에 일을 맡깁니다. 작업별 답변과 사용량, 구독 한도를 한곳에서 확인합니다.
+Mac에서 여러 프로젝트의 일을 Claude Code, Codex, Gemini에 맡깁니다. 작업별 답변과 사용량, 구독 한도를 한곳에서 확인합니다.
 
-**첫 데모 검증 완료** · [실제 실행과 검증 기록](docs/demo-validation.md) · [MVP 계획](docs/mvp-plan.md)
+**[위임 네 경로 검증 완료](docs/handoffs.md)** · [실제 실행과 검증 기록](docs/demo-validation.md) · [MVP 계획](docs/mvp-plan.md)
 
 ## 실행
 
@@ -35,20 +35,24 @@ open ".codex/work/AI Assistant Dashboard.app"
 
 | 비서 | 이 빌드에서 가능한 일 |
 |---|---|
-| Claude Code | 연결한 폴더의 세션과 마지막 응답 사용량 확인, 재개 명령 복사 |
+| Claude Code | 기존 구독으로 직접 실행, 외부 세션 관찰, 기록용 부가 호출 분리 |
 | Codex | ChatGPT 로그인과 데스크톱에 포함된 실행 도구로 요청 제출, 결과 복원, 한도 확인. 승인·중지는 실제 검증 중 |
-| Gemini | Antigravity의 `agy usage --json`으로 공유 한도 확인. 작업 제출은 추후 지원 |
-| Meta Muse · Claude Duet · ChatGPT Dots | 요청 복사, 사용자의 전달 확인, 결과 붙여넣기. 자동 전송 없음 |
+| Gemini | Antigravity로 직접 실행, 응답 모델과 공유 한도 확인 |
+| Meta Muse · Claude Duet · ChatGPT Dots | 비서별 이름·사진·지침, 기존 서비스 열기, 직접 전달과 결과 붙여넣기 |
 
 앱 기록은 `.codex/work/DashboardData/`의 로컬 SQLite에 보관합니다. 외부 세션 본문은 저장하지 않습니다. 관찰한 메타데이터는 30일간 유지하며 **프로젝트 관리**에서 관찰을 끄거나 외부 기록을 지울 수 있습니다. 앱에 직접 맡긴 요청과 결과는 개별 삭제할 수 있습니다. 개인 자료가 포함될 수 있으니 DB와 `.codex/`를 공유하지 마세요.
 
-앱에서 직접 실행하는 작업은 한 번에 한 건입니다. 전용 스킬, 자동 배분, 주간 예약은 후속 단계입니다.
+## 에이전트 간 위임
+
+[전용 스킬과 검증 결과](docs/handoffs.md) · Claude Code와 Codex가 서로 또는 Gemini에 일을 맡기고 원래 대화에서 답변을 읽습니다. **확인 필요**에서 폴더와 요청을 검토합니다. 한 번에 한 건을 실행하며 자동 재시도는 없습니다. 앱을 업데이트할 때 이전 버전을 종료하고 앱과 CLI를 함께 빌드하세요.
+
+비서 아이콘의 움직이는 테두리는 실행 중, 느낌표는 확인 대기입니다. **비서 설정**에서 기존 개인 비서를 연결합니다. **사용량 → 부가 호출**에서 식별 가능한 옵시디언 기록용 세션을 확인합니다. 추천은 로컬 규칙을 사용합니다. 무인 자동 배분과 주간 예약은 후속 단계입니다.
 
 **사용량 참고** · 같은 문맥으로 비교한 한 쌍의 실행에서 Codex 입력은 양쪽 모두 21,914토큰이었습니다. 로컬의 세션 종료 훅이 다른 비서를 호출하면 별도로 사용량이 발생할 수 있습니다. [입력 차이와 측정 범위](docs/demo-validation.md)
 
 ## 문서
 
-- [PRD v0.7과 인수 기준 14개](docs/requirements.md)
+- [PRD v0.8과 인수 기준 17개](docs/requirements.md)
 - [MVP 개발 순서와 예상 일정](docs/mvp-plan.md)
 - [개발 단계별로 결정할 사항과 추천안](docs/mvp-decisions.md)
 - [OFFICESTRA·Codealong에서 재사용할 코드와 직접 개발할 기능](docs/source-reuse.md)

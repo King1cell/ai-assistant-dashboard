@@ -1,6 +1,6 @@
 # 첫 데모 검증 기록
 
-2026-12-18 · [인수 기준](./requirements.md) · [개발 순서](./mvp-plan.md) · [빌드 안내](../README.md)
+2026-12-18 · [후속 위임 검증](handoffs.md) · [인수 기준](./requirements.md) · [개발 순서](./mvp-plan.md) · [빌드 안내](../README.md)
 
 **첫 데모 R01–R05와 여러 프로젝트 전환 R14를 확인했다.** Mac 앱에서 기존 Claude Code 작업을 열고 [예시 회의록](../Examples/meeting.md)을 Codex에 한 번 맡겼다. 결과를 확인한 뒤 앱을 종료하고 다시 열었다. 대상 외부 작업과 새로 맡긴 작업은 한 건씩 남았고 제출 횟수는 늘지 않았다. MVP 전체의 검증은 진행 중이다.
 
@@ -58,7 +58,7 @@
 
 - Apple Silicon, macOS 27.2, Xcode 27.3, Swift 6.4.4. 기본 Swift 드라이버가 버전 조회에서 종료돼 `--legacy-driver`로 빌드했다. 이 옵션에는 사용 중단 예정 경고가 나온다. 오프라인 검사 23개가 통과했다. 서명은 로컬 임시 서명이다.
 - 데스크톱 Codex 0.178.0-alpha.5의 [app-server](https://developers.openai.com/codex/app-server), Claude Code 2.1.346, Antigravity CLI 1.6.0을 사용했다. 다른 OS 버전이나 Intel Mac, 영어 전체 동선, 실제 승인과 중지는 아직 검증하지 않았다.
-- Gemini는 Antigravity 한도 조회를 지원한다. Muse·Duet·Dots는 요청 복사, 사용자 전달 확인, 결과 붙여넣기를 지원한다. 자동 전송과 서비스별 실제 전달은 이번 검증에서 제외했다.
+- 첫 데모 당시 Gemini는 Antigravity 한도 조회를 지원했다. Muse·Duet·Dots는 요청 복사, 사용자 전달 확인, 결과 붙여넣기를 지원한다. 자동 전송과 서비스별 실제 전달은 이번 검증에서 제외했다.
 - 빌드와 검증 자료는 프로젝트의 `.codex/` 아래 둔다. `.codex/work/DashboardData/`는 앱이 저장한 요청과 답변이 들어 있는 암호화되지 않은 로컬 DB 폴더다. 공유하거나 캐시처럼 삭제하지 않는다.
 
 ## 설계 참고
