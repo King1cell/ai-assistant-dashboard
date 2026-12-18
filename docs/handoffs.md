@@ -177,7 +177,31 @@ Arena는 실제로 받은 점수표에 GPT-5.6 Sol xhigh, Opus 5 high, Gemini 4 
 
 Codex, Claude Code, Antigravity의 Gemini에서 현재 대화를 메인으로 유지한다. 예를 들어 “이 주제를 Fable과 Neon에 각각 조사시켜 줘”라고 하면 같은 요청을 두 모델에 독립적으로 전달한다. “담당을 알아서 골라 줘”라고 하면 메인을 제외하고 사용 가능한 한 사람을 고른다. 별도 계획 모델이나 종합 모델을 실행하지 않는다.
 
-### 연결
+### 모든 로컬 프로젝트에서 사용하기
+
+앱과 CLI를 함께 빌드하고 앱을 연다. 아래 설정은 현재 Mac의 사용자 계정에 적용한다. 클라이언트마다 `dashboard`라는 이름이 비어 있는지 먼저 확인한다. 등록한 뒤 새 대화에서 `dashboard_doctor`의 프로젝트와 호출자를 확인한다. 기존 세션은 도구 목록을 다시 불러와야 할 수 있다.
+
+| 호스트 | 사용자 스킬 폴더 | MCP 실행 인자 |
+|---|---|---|
+| [Codex](https://developers.openai.com/codex/mcp/) | [`~/.agents/skills`](https://developers.openai.com/codex/skills/) | `mcp codex` |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | [`~/.claude/skills`](https://code.claude.com/docs/en/skills) | `mcp claude` |
+| [Antigravity](https://antigravity.google/docs/mcp/?tab=cli) | [`~/.gemini/config/skills`](https://antigravity.google/docs/skills/) | `mcp gemini` |
+
+각 스킬 폴더에 이 저장소의 `.agents/skills/assistant-dashboard`를 가리키는 `assistant-dashboard` 심볼릭 링크를 둔다. 아래 명령은 저장소 루트에서 필요한 서비스에 한 번씩 실행한다. 실행 파일과 스킬의 원본이 있는 볼륨이 연결돼 있어야 한다.
+
+```sh
+relay="$PWD/.codex/work/dashboard"
+codex mcp add dashboard -- "$relay" mcp codex
+claude mcp add --scope user --transport stdio dashboard -- "$relay" mcp claude
+agy mcp add dashboard "$relay" mcp gemini
+```
+
+- 프로젝트 경로 인자를 생략하면 MCP 서버는 호스트가 시작한 작업 폴더를 사용한다. 홈 폴더와 파일 시스템 루트에서 시작한 세션은 대시보드의 일반 공간을 사용한다. 반환된 폴더가 예상과 다르면 전송을 중단한다.
+- `connectOnRequest`가 참이면 새 프로젝트도 첫 위임 때 연결한다. 새 세션을 열거나 추천만 받으면 추가되지 않는다. 새로 연결한 폴더의 외부 대화 관찰은 꺼 두고 현재 선택과 기존 관찰 설정을 유지한다.
+- Codex에서 전용 서버 설정 `mcp_servers.dashboard.env_vars`에 `["DASHBOARD_CHILD"]`를 지정하면 위임받은 프로세스의 중복 위임 방지 표시도 서버에 전달된다. `tool_timeout_sec`를 300으로 두면 사용자 확인을 위한 대기 시간을 확보할 수 있다. 클라이언트의 기존 승인 정책과 프로젝트 신뢰 설정을 유지한다.
+- 클라이언트별 `mcp remove dashboard` 명령으로 이 서버만 제거할 수 있다. Claude Code에서는 `claude mcp remove --scope user dashboard`를 사용한다. 스킬을 해제할 때는 이 저장소를 가리키는 링크만 제거한다.
+
+### 특정 프로젝트에만 연결하기
 
 1. 앱과 CLI를 함께 빌드하고 작업할 폴더를 대시보드에 등록한다. [스킬](../.agents/skills/assistant-dashboard/SKILL.md)은 이 저장소의 Codex·Antigravity 경로와 Claude 경로에서 공유한다. 다른 프로젝트에서 쓸 경우 이 스킬을 연결하거나 아래 로컬 MCP 서버를 사용한다.
 2. 연결한 폴더 루트에서 빌드한 실행 파일의 `skill`과 `doctor`를 실행한다. `connected`가 거짓이면 다른 프로젝트 명의로 작업하지 않는다. 별도 API 키는 필요 없다.
@@ -233,11 +257,32 @@ CLI에서는 요청을 표준 입력으로 전달한다. 자동 배분은 연결
 
 세 호출자 모두 진행 상태, 답변, 사용량을 원래 세션에서 읽었다. Codex 비대화형 승인과 Antigravity 최초 등록은 첫 시도에 완료되지 않았다. 각각 작업이 등록되지 않았음을 확인한 뒤 Codex는 검증용 단일 요청만 허용하고 Antigravity는 세션별 프로세스를 사용했다. 같은 번호로 다시 조회한 후에도 담당 작업은 총 세 건이었다. 별도로 두 모델과 모의 개인 비서를 한 묶음으로 등록하고 승인 전 철회했다. 개인 비서의 실제 대화에는 보내지 않았다.
 
-위 세 건은 실행 경로 검증이다. 메인 승인 검증은 따로 진행했다. 설치된 Codex 앱 서버와 Claude Code는 MCP 초기 연결에서 양식 지원을 알렸다. Codex 앱 서버가 보낸 양식에 검증 프로그램이 응답하자 모의 모델 두 개가 각각 한 번씩 작업했다. 동일 요청을 다시 등록해도 양식은 총 한 번이었고, 초안은 유지됐다. 별도 검증에서는 원문·대상 변경과 임의 승인 인자를 차단했고 거절한 요청은 실행하지 않았다. 두 실제 모델과 모의 비서를 지정한 경우에는 전송 전 확인까지만 진행했다. Antigravity는 빈 세션에서 양식 지원 여부를 확인하지 못했다. 세 클라이언트의 실제 대화에서 사용자가 직접 양식을 누르는 과정은 검증하지 않았다.
+위 세 건은 실행 경로 검증이다. 메인 승인 검증은 따로 진행했다. 설치된 Codex 앱 서버와 Claude Code는 MCP 초기 연결에서 양식 지원을 알렸다. Codex 앱 서버가 보낸 양식에 검증 프로그램이 응답하자 모의 모델 두 개가 각각 한 번씩 작업했다. 동일 요청을 다시 등록해도 양식은 총 한 번이었고, 초안은 유지됐다. 별도 검증에서는 원문·대상 변경과 임의 승인 인자를 차단했고 거절한 요청은 실행하지 않았다. 두 실제 모델과 모의 비서를 지정한 경우에는 전송 전 확인까지만 진행했다. 이때는 빈 Antigravity 세션에서 양식 지원 여부를 확인하지 못했다.
+
+### 전역 등록과 실제 묶음 승인
+
+같은 날 세 클라이언트의 사용자 설정에 스킬과 MCP 서버를 등록했다. 기존 MCP 항목과 모델·권한 설정이 유지되는지 비교했다. 다음 검증에서는 별도의 세션 전용 MCP 구성을 넘기지 않았다.
+
+| 새 로컬 세션 | 확인한 동작 |
+|---|---|
+| Codex | 두 작업 폴더에서 사용자 스킬을 발견했다. 새 프로젝트에서 승인 요청을 받고 두 모델에 위임했다. 다른 세션에서 같은 번호로 상태·사용량·결과를 다시 읽었다. |
+| Claude Code | 초기화 응답에서 스킬을 발견했다. 사용자 범위 서버가 연결되고 도구 9개가 노출됐다. |
+| Antigravity | 새 ACP 세션에서 스킬이 제공됐다. Gemini가 `dashboard_doctor`를 호출하고 현재 작업 폴더 및 `client_form`을 보고했다. |
+
+Codex 앱 서버가 보낸 묶음 승인 요청을 메인 대화에 표시했다. 검증 프로그램은 사용자가 두 건에 동의한 응답을 원래 요청에 전달했다. 사용자 승인 한 번으로 아래 두 건만 실행됐다. 대시보드에서 다시 묻지 않았고 실행 중 별도 도구 승인도 없었다. 최초 점검에서 검증 프로그램이 Gemini 모델 ID에 포함된 강도 표기를 중복으로 세어 양식 처리를 중단한 시도는 등록·전송 0건이었다.
+
+| 담당 | 17 × 23의 답 | 입력 | 출력 | 캐시 읽기 | 캐시 쓰기 |
+|---|---:|---:|---:|---:|---:|
+| Claude Fable 5.2 high | 391 | 2 | 3 | 13,597 | 25,233 |
+| Gemini 4 Neon high · Antigravity | 391 | 16,923 | 110 | 0 | 0 |
+
+Gemini가 별도로 보고한 추론 항목은 106토큰이다. 두 작업 모두 관찰된 부가 호출은 0건이었다. 테스트 프로젝트에서 외부 대화 관찰은 꺼져 있었다. 이 수치만으로 앱 밖에서 실행된 호출 수를 판단할 수 없다.
+
+조회만 한 두 폴더는 프로젝트 목록에 추가되지 않았다. 다른 프로젝트와 다른 호출자의 결과 조회는 거절됐다. Claude Code와 Antigravity를 각각 메인으로 두고 사람이 직접 승인하는 과정, 각 앱의 네이티브 양식 클릭은 이번 실험에 포함하지 않았다.
 
 ## CLI로 직접 요청할 때
 
-이 저장소에 [assistant-dashboard 스킬](../.agents/skills/assistant-dashboard/SKILL.md)을 넣었다. Claude용 프로젝트 경로는 같은 파일을 가리킨다. 전역 설정은 바꾸지 않는다. 다른 폴더에서 사용하려면 해당 폴더를 앱에 연결하고 에이전트에 이 스킬과 실행 파일의 위치를 알려 준다.
+이 저장소에 [assistant-dashboard 스킬](../.agents/skills/assistant-dashboard/SKILL.md)을 넣었다. Claude용 프로젝트 경로는 같은 파일을 가리킨다. CLI를 직접 사용하면 전역 등록 없이도 위임할 수 있다. 다른 폴더에서 사용하려면 해당 폴더를 앱에 연결하고 에이전트에 이 스킬과 실행 파일의 위치를 알려 준다.
 
 1. 요청자가 연결한 프로젝트 루트에서 `dashboard doctor`로 연결을 확인한다. `dashboard suggest`는 표준 입력의 요청에 대해 설치 여부, 앱에서 마지막으로 확인한 한도 소진 상태와 키워드로 담당 한 명을 추천한다.
 2. `dashboard submit FROM TO UUID [GROUP_UUID]`에 요청을 표준 입력으로 준다. 출처는 Claude Code, Codex, Antigravity의 Gemini 중 하나다. 대상은 다른 한 비서이며 Gemini는 `gemini`로 표기한다. 사용자가 여러 대상을 지정하면 단계별 번호는 다르게, 묶음 번호는 같게 한다.
