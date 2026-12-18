@@ -84,26 +84,3 @@ extension Limit {
         }.map(\.remaining).min()
     }
 }
-
-extension WorkKind {
-    // For a compound request, prefer the final deliverable over supporting research.
-    static func deliverable(_ text: String) -> WorkKind {
-        let terms: [(WorkKind, [String])] = [
-            (.research, ["조사", "검색", "리서치", "research", "search"]),
-            (.writing, ["글쓰기", "설계", "기획", "보고서", "검토", "리뷰", "요약", "정리", "작성", "번역",
-                        "review", "summarize", "translate", "draft"]),
-            (.design, ["디자인", "시안", "레이아웃", "화면 설계", "ui 설계", "ui/ux", "ui 시안", "design", "layout", "mockup", "wireframe"]),
-            (.coding, ["구현", "개발", "수정", "버그", "테스트", "코딩", "coding", "코드 작성", "코드를 작성", "implement", "fix", "test", "write code"])
-        ]
-        let request = text.lowercased()
-        var best: (kind: WorkKind, end: String.Index)?
-        for (kind, words) in terms {
-            for word in words {
-                guard let match = request.range(of: word, options: .backwards) else { continue }
-                if let best, best.end > match.upperBound { continue }
-                best = (kind, match.upperBound)
-            }
-        }
-        return best?.kind ?? WorkKind(text)
-    }
-}

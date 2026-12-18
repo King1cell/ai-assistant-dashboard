@@ -45,14 +45,39 @@ private final class BenchmarkHTTP: NSObject, URLSessionTaskDelegate {
         completionHandler(nil)
     }
 
-    static func fetch(_ source: BenchmarkSource, key: String? = nil) async throws -> BenchmarkBoard {
+    private static func session() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 30
-        let session = URLSession(configuration: config, delegate: BenchmarkHTTP(), delegateQueue: nil)
+        return URLSession(configuration: config, delegate: BenchmarkHTTP(), delegateQueue: nil)
+    }
+
+    private static func download(_ request: URLRequest, using session: URLSession) async throws -> Data {
+        let (stream, reply) = try await session.bytes(for: request)
+        guard let http = reply as? HTTPURLResponse else { throw DashboardError.noReply }
+        if [401, 403].contains(http.statusCode) { throw DashboardError.blocked }
+        guard http.statusCode == 200, http.expectedContentLength <= 4194304 else { throw DashboardError.noReply }
+        var bytes = Data()
+        for try await byte in stream {
+            guard bytes.count < 4194304 else { throw DashboardError.noReply }
+            bytes.append(byte)
+        }
+        return bytes
+    }
+
+    static func profile(_ id: String) async throws -> BenchLeaderProfile {
+        let session = session()
+        defer { session.invalidateAndCancel() }
+        let bytes = try await download(BenchLeaderProfile.request(for: id), using: session)
+        return try BenchLeaderProfile.read(bytes, for: id)
+    }
+
+    static func fetch(_ source: BenchmarkSource, key: String? = nil) async throws -> BenchmarkBoard {
+        guard source != .benchLeader else { throw DashboardError.blocked }
+        let session = session()
         defer { session.invalidateAndCancel() }
         var board = BenchmarkBoard()
         for page in 1...16 {
@@ -62,15 +87,7 @@ private final class BenchmarkHTTP: NSObject, URLSessionTaskDelegate {
                 guard let key, !key.isEmpty else { throw DashboardError.blocked }
                 request.setValue(key, forHTTPHeaderField: "x-api-key")
             }
-            let (stream, reply) = try await session.bytes(for: request)
-            guard let http = reply as? HTTPURLResponse else { throw DashboardError.noReply }
-            if [401, 403].contains(http.statusCode) { throw DashboardError.blocked }
-            guard http.statusCode == 200, http.expectedContentLength <= 4194304 else { throw DashboardError.noReply }
-            var bytes = Data()
-            for try await byte in stream {
-                guard bytes.count < 4194304 else { throw DashboardError.noReply }
-                bytes.append(byte)
-            }
+            let bytes = try await download(request, using: session)
             if try !board.append(bytes, source: source, page: page) {
                 guard source == .artificialAnalysis || !board.scores.isEmpty else { throw DashboardError.noReply }
                 return board
@@ -87,12 +104,24 @@ private final class BenchmarkHTTP: NSObject, URLSessionTaskDelegate {
     private(set) var message: String?
     private var cache: URL?
     private var next = Date.distantPast
+    private(set) var models = Set<String>()
+    var currentProfiles: [BenchLeaderProfile] {
+        models.compactMap { data.profiles?[$0] }.filter { $0.checked.timeIntervalSinceNow > -7 * 86400 }
+    }
+
+    func use(_ settings: [ModelSettings]) {
+        let ids = Set(settings.compactMap(BenchLeaderProfile.key))
+        guard models != ids else { return }
+        models = ids
+        next = .distantPast
+    }
 
     func open(_ folder: URL) {
         let file = folder.appendingPathComponent("benchmarks.json")
         cache = file
         if let bytes = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(BenchmarkSet.self, from: bytes) {
             data = saved
+            data.boards[.benchLeader] = nil // Drop the obsolete top-100 JSON cache.
             connected = saved.boards[.artificialAnalysis] != nil
         }
     }
@@ -100,12 +129,34 @@ private final class BenchmarkHTTP: NSObject, URLSessionTaskDelegate {
     func refresh(force: Bool = false) async {
         guard !working, force || Date() >= next else { return }
         working = true
-        defer { working = false }
+        let requested = models
+        defer {
+            working = false
+            if models != requested { Task { await refresh() } }
+        }
         message = nil
         var failed = [String]()
         var updated = data
         next = Date().addingTimeInterval(86400)
-        for source in BenchmarkSource.allCases {
+        var profiles = (updated.profiles ?? [:]).filter { $0.value.checked.timeIntervalSinceNow > -7 * 86400 }
+        let due = requested.filter { force || (profiles[$0]?.checked ?? .distantPast).timeIntervalSinceNow <= -86400 }
+        await withTaskGroup(of: (String, BenchLeaderProfile?).self) { group in
+            for id in due {
+                group.addTask { (id, try? await BenchmarkHTTP.profile(id)) }
+            }
+            for await (id, result) in group {
+                if let result { profiles[id] = result }
+                else if !failed.contains(BenchmarkSource.benchLeader.title) { failed.append(BenchmarkSource.benchLeader.title) }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        updated.profiles = profiles
+        for id in requested {
+            if let last = profiles[id]?.checked, last.timeIntervalSinceNow > -86400 {
+                next = min(next, last.addingTimeInterval(86400))
+            }
+        }
+        for source in BenchmarkSource.allCases where source != .benchLeader {
             let board = updated.boards[source]
             let needsCoverage = source == .artificialAnalysis && board?.coverage == nil
             if let last = board?.checked, !force, !needsCoverage, last > Date().addingTimeInterval(-86400) {

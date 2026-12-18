@@ -113,3 +113,20 @@ extension Dashboard {
         allowedHelpers = Set(others.filter { options[$0]?.ready == true })
     }
 }
+
+extension WorkKind {
+    var label: String {
+        switch self {
+        case .research: tr("조사·검색", "Research")
+        case .design: tr("UI 디자인", "UI design")
+        case .writing: tr("작성·검토", "Writing")
+        case .coding: tr("코딩", "Coding")
+        case .reasoning: tr("추론", "Reasoning")
+        case .agentic: tr("도구 사용", "Tool use")
+        case .longContext: tr("장문 처리", "Long context")
+        case .knowledge: tr("지식", "Knowledge")
+        case .vision: tr("이미지 분석", "Image analysis")
+        case .followUp: tr("후속 요청", "Follow-up")
+        }
+    }
+}

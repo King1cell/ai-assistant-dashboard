@@ -143,6 +143,10 @@ struct BenchmarkPanel: View {
                     Button(sync.connected ? tr("교체", "Replace") : tr("연결", "Connect"), action: connect)
                         .buttonStyle(.borderedProminent).disabled(key.isEmpty || sync.working)
                 }
+                if let board = sync.data.boards[.artificialAnalysis], board.scores.isEmpty {
+                    Text(tr("코딩 점수 미제공 · 다음 갱신 때 다시 확인해요.", "No coding scores available. Will check again at the next refresh."))
+                        .font(.callout).foregroundStyle(Color.quiet)
+                }
                 Text(tr("키는 이 Mac의 키체인에 저장해요. 무료 코딩 지수만 조회해요.",
                         "Stored in this Mac’s Keychain for free coding scores only."))
                     .font(.callout).foregroundStyle(Color.quiet)
@@ -153,21 +157,25 @@ struct BenchmarkPanel: View {
                     HStack {
                         Link(source.title + " ↗", destination: source.link)
                         Spacer()
-                        if let board = sync.data.boards[source] {
+                        if source == .benchLeader {
+                            let count = sync.currentProfiles.count
+                            Text(tr("모델 \(count)/\(sync.models.count)", "Models \(count)/\(sync.models.count)"))
+                                .monospacedDigit()
+                            if let checked = sync.currentProfiles.map(\.checked).min() {
+                                Text(checked, format: .dateTime.month().day().hour().minute())
+                            }
+                        } else if let board = sync.data.boards[source] {
                             Text(board.checked, format: .dateTime.month().day().hour().minute())
                         } else if source == .artificialAnalysis && !sync.connected {
                             Text(tr("키 미연결", "No key"))
                         } else { Text("—") }
                     }.foregroundStyle(Color.quiet)
                 }
-                if let board = sync.data.boards[.artificialAnalysis], board.scores.isEmpty {
-                    let missing = board.coverage.map { $0.models == $0.missing } ?? false
-                    Text(missing ? tr("공식 코딩 점수 미제공 · BenchLeader 사용", "No official coding scores · Using BenchLeader") :
-                            tr("공식 코딩 점수 일치 항목 없음 · BenchLeader 사용", "No matching coding scores · Using BenchLeader"))
-                        .font(.callout).foregroundStyle(Color.warning)
-                }
-                Text(tr("코딩은 공식 지수, 다음은 BenchLeader 순으로 확인해요. 모델과 강도가 일치하는 후보가 두 개 미만이면 업무별 기본 순서를 써요.",
-                        "Coding falls back to BenchLeader. With fewer than two matching models and efforts, task defaults apply."))
+                Text(tr("코딩·추론·도구·장문·지식은 BenchLeader, 나머지는 Arena를 써요. 코딩 점수가 부족하면 Artificial Analysis도 확인해요.",
+                        "BenchLeader covers coding, reasoning, tools, long context and knowledge. Arena covers other tasks. Artificial Analysis backs up coding."))
+                    .foregroundStyle(Color.quiet).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(tr("모델과 강도가 일치하는 후보가 두 개 미만이면 업무별 기본 순서를 써요.",
+                        "With fewer than two matching models and efforts, task defaults apply."))
                     .foregroundStyle(Color.quiet).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Link("BenchLeader · Arena / CC BY 4.0 ↗", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
                     .font(.caption)

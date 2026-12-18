@@ -437,6 +437,7 @@ enum Screen: Equatable {
         let result = await Participant.check(.codex, folder: URL(fileURLWithPath: path), verifyAccess: true)
         guard !Task.isCancelled, path == draftPath, path == catalogPath else { return }
         catalog[.codex] = result
+        benchmarks.use(catalog.values.compactMap(\.settings))
     }
 
     private func inspectModels(at path: String) async {
@@ -464,6 +465,7 @@ enum Screen: Equatable {
         catalog[.codex] = Participant(snapshot)
         catalog[.claude] = claudeAccount
         catalog[.gemini] = geminiAccount
+        benchmarks.use(catalog.values.compactMap(\.settings))
         gemini = googleLimits ?? []
         claude = claudeAccount?.limits ?? []
         workspace.recordQuota(claude, for: .claude)
@@ -551,17 +553,14 @@ enum Screen: Equatable {
         let kind = WorkKind.deliverable(draft.request)
         if let board = benchmarks.data.comparison(kind, candidates: eligibleSettings),
            let score = board.scores[draft.assistant] {
-            return board.source.title + " · " + score.formatted(.number.precision(.fractionLength(0...2)))
+            let name = board.source == .benchLeader ? board.source.title + " · " + kind.label : board.source.title
+            return name + " · " + score.formatted(.number.precision(.fractionLength(0...2)))
         }
-        switch kind {
-        case .research: return tr("조사·검색 · 기본 순서", "Research · Default order")
-        case .design: return tr("UI 디자인 · 기본 순서", "UI design · Default order")
-        case .writing: return tr("작성·검토 · 기본 순서", "Writing · Default order")
-        case .coding: return tr("코딩 · 기본 순서", "Coding · Default order")
-        case .followUp:
+        if kind == .followUp {
             if let last = chat?.last, (last.coordination?.leader ?? last.assistant) == draft.assistant { return tr("이전 담당", "Previous assistant") }
             return tr("기본 순서", "Default order")
         }
+        return kind.label + tr(" · 기본 순서", " · Default order")
     }
 
     func beginReview() {
@@ -684,6 +683,7 @@ enum Screen: Equatable {
         if cooperating, !participants.isEmpty {
             for other in PlanAccess.agents where other != agent { catalog[other] = participants[other] }
         }
+        benchmarks.use(catalog.values.compactMap(\.settings))
         if draft.automatic, recipient != agent {
             discardReview()
             draftError = tr("모델이나 한도가 바뀌었어요. 닫고 메인을 다시 확인하세요.",
@@ -1132,7 +1132,7 @@ extension Dashboard {
         let plan = LeadRequest(id: group, leader: main, helpers: allowed)
         let eligible = approved.filter { allowed.contains($0.key) }.compactMapValues(\.settings)
         var hints = [Assistant: [String]]()
-        for kind in [WorkKind.coding, .research, .design, .writing] {
+        for kind in WorkKind.allCases where kind != .followUp {
             guard let board = benchmarks.data.comparison(kind, candidates: eligible) else { continue }
             for (helper, score) in board.scores {
                 hints[helper, default: []].append(kind.rawValue + " " + String(format: "%.2f", score))

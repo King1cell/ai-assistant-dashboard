@@ -20,23 +20,50 @@ extension Assistant {
     }
 }
 
-enum WorkKind: String {
-    case research, design, writing, coding, followUp
+enum WorkKind: String, CaseIterable {
+    case research, design, writing, coding, reasoning, agentic, longContext, knowledge, vision, followUp
 
-    init(_ text: String) {
-        let request = text.lowercased()
-        func matches(_ terms: [String]) -> Bool { terms.contains(where: request.contains) }
-        if matches(["조사", "검색", "출처", "리서치", "research", "search", "sources"]) {
-            self = .research
-        } else if matches(["디자인", "시안", "레이아웃", "화면 설계", "ui 설계", "design", "layout", "mockup", "wireframe"]) {
-            self = .design
-        } else if matches(["검토", "요약", "리뷰", "번역", "다듬", "review", "summar", "translate"]) {
-            self = .writing
-        } else if matches(["구현", "개발", "코딩", "코드", "버그", "테스트", "implement", "coding", "code", "fix", "test"]) {
-            self = .coding
-        } else if matches(["글쓰기", "문장", "문서", "작성", "정리", "write", "writing", "draft", "document"]) {
-            self = .writing
-        } else { self = .followUp }
+    init(_ text: String) { self = Self.deliverable(text) }
+
+    // The last specific deliverable wins. A generic verb alone shouldn't turn "write code" into prose.
+    private static let terms: [(WorkKind, [String])] = [
+        (.research, ["조사", "검색", "출처", "리서치", "research", "search", "sources"]),
+        (.writing, ["글쓰기", "설계", "기획", "보고서", "검토", "리뷰", "요약", "정리", "번역", "다듬", "문서 작성",
+                    "review", "summar", "translate", "draft", "writing", "write a report"]),
+        (.coding, ["구현", "개발", "수정", "버그", "테스트", "코딩", "코드 작성", "코드를 작성", "코드 리뷰",
+                   "coding", "implement", "debug", "fix", "write code", "code review"]),
+        (.design, ["디자인", "시안", "레이아웃", "화면 설계", "ui 설계", "ui/ux", "웹 디자인", "design", "layout", "mockup", "wireframe"]),
+        (.reasoning, ["추론", "논리 문제", "논리 퍼즐", "논리 분석", "수학 문제", "증명", "reasoning", "logic puzzle", "deduce", "prove "]),
+        (.agentic, ["도구 사용", "도구를 사용", "도구 호출", "도구 실행", "자동화", "브라우저 조작", "에이전트 작업",
+                    "tool use", "use tools", "tool call", "automate", "automation", "browser control"]),
+        (.knowledge, ["지식", "상식", "개념 설명", "개념을 설명", "정의해", "knowledge", "trivia", "explain the concept"]),
+        (.longContext, ["장문", "긴 문서", "긴 글", "긴 보고서", "대용량 문서", "전체 문서", "긴 대화", "long context",
+                        "long-context", "long document", "long report", "long text"]),
+        (.vision, ["이미지 분석", "이미지를 분석", "사진 분석", "사진을 분석", "스크린샷", "화면 캡처", "이미지 판독",
+                   "이미지에서", "사진에서", "이미지 인식", "ocr", "screenshot", "image analysis", "analyze the image", "analyze this image"])
+    ]
+
+    static func deliverable(_ text: String) -> WorkKind {
+        // Ignore tool prohibitions when interpreting the task. Send the original request unchanged.
+        let request = text.lowercased().replacingOccurrences(
+            of: #"(?:도구(?:를)?\s*(?:사용|호출|실행)[^.!?\n]{0,22}?(?:금지|없이|하지\s*마|하지\s*말|하지\s*않)|(?:do not|don't|never)\s+use tools|no tool use)"#,
+            with: " ", options: .regularExpression)
+        var best: (kind: WorkKind, word: String, end: String.Index)?
+        for (kind, words) in terms {
+            for word in words {
+                guard let match = request.range(of: word, options: .backwards) else { continue }
+                // Long documents and visual inputs keep their specialist for a plain summary or review.
+                if let best, best.end > match.upperBound {
+                    let inputType = kind == .longContext || kind == .vision
+                    guard inputType, ["검토", "리뷰", "요약", "정리", "summar", "review"].contains(best.word) else { continue }
+                }
+                best = (kind, word, match.upperBound)
+            }
+        }
+        if let best { return best.kind }
+        if request.range(of: #"\btests?\b|\bcode\b|코드"#, options: .regularExpression) != nil { return .coding }
+        if ["문장", "문서", "작성", "write", "document"].contains(where: request.contains) { return .writing }
+        return .followUp
     }
 
     func recommend(among eligible: [Assistant], previous: Assistant? = nil,
@@ -49,9 +76,9 @@ enum WorkKind: String {
 
     func priority(previous: Assistant?) -> [Assistant] {
         switch self {
-        case .research: return [.gemini, .claude, .codex]
-        case .design, .writing: return [.claude, .codex, .gemini]
-        case .coding: return [.codex, .claude, .gemini]
+        case .research, .knowledge, .vision: return [.gemini, .claude, .codex]
+        case .design, .writing, .longContext, .reasoning: return [.claude, .codex, .gemini]
+        case .coding, .agentic: return [.codex, .claude, .gemini]
         case .followUp:
             let agents: [Assistant] = [.codex, .claude, .gemini]
             guard let previous, agents.contains(previous) else { return agents }

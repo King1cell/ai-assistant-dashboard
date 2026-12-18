@@ -50,6 +50,9 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await state.syncProfiles(returning: true) }
         }
+        .onChange(of: state.benchmarks.models) { _, _ in
+            Task { await state.benchmarks.refresh() }
+        }
         .background(Color.surface)
         .sheet(isPresented: $state.composing) { Composer(state: state) }
         .sheet(isPresented: $accounts.showing) { AccountsView(state: state) }
@@ -72,8 +75,8 @@ struct RootView: View {
                 NSApp.applicationIconImage = icon
             }
             await state.openStorage(at: work.appendingPathComponent("DashboardData"))
-            Task { await state.benchmarks.refresh() }
             await state.refresh()
+            Task { await state.benchmarks.refresh() }
             var nextCheck = Date()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
