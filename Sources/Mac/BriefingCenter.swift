@@ -19,10 +19,10 @@ extension Feed {
     var hasSources: Bool { !settings.feeds.isEmpty || settings.mail?.enabled == true }
     var showing = false
 
-    func open(_ db: Store) throws {
+    func open(_ db: Store, prompt: Bool = true) throws {
         settings = try db.briefing()
         store = db
-        if settings.mail?.enabled == true { DuetMailbox.requestAccess() }
+        if prompt, settings.mail?.enabled == true { DuetMailbox.requestAccess() }
     }
 
     func matches(_ feed: Feed, in app: Dashboard) -> Bool {
@@ -64,7 +64,7 @@ extension Feed {
         guard var link = settings.mail, link.enabled, app.canCompose else { return }
         do {
             guard matches(.mail, in: app) else { throw DuetMailbox.Issue.recipient }
-            let entries = try await DuetMailbox.read(link)
+            let entries = try await DuetMailbox.read(link, restore: DuetMailbox.backgroundEnabled)
             guard app.canCompose, !Task.isCancelled, matches(.mail, in: app) else { return }
             var next = settings
             var job: Job?

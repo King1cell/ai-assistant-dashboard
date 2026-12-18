@@ -138,6 +138,24 @@ enum Screen: Equatable {
             .deletingLastPathComponent().appendingPathComponent("Examples")
     }
 
+    // The login item must not scan projects, recover jobs, or call any other assistant.
+    func checkMailOnce(at work: URL) async throws {
+        let dir = work.appendingPathComponent("DashboardData")
+        guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("dashboard.sqlite").path)
+        else { throw DashboardError.storage }
+        let db = try Store(directory: dir)
+        try briefings.open(db, prompt: false)
+        guard briefings.settings.mail?.enabled == true else { return }
+        workspace = try db.workspace()
+        let path = work.appendingPathComponent("General").path
+        guard workspace.includes(path), readable(path) else { throw DashboardError.storage }
+        general = path
+        identities = try db.identities()
+        store = db
+        await briefings.poll(in: self, mailOnly: true)
+        if briefings.issues.contains(.mail) { throw DashboardError.connection }
+    }
+
     func openStorage(at dir: URL) async {
         guard !sample, store == nil else { return }
         do {

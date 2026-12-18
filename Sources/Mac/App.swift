@@ -1,17 +1,33 @@
 import SwiftUI
 
-@main struct DashboardApp: App {
-    @State private var dashboard: Dashboard
-    init() {
+@main enum DashboardLaunch {
+    @MainActor static func main() async {
         signal(SIGPIPE, SIG_IGN)
         let work = Bundle.main.bundleURL.deletingLastPathComponent()
         let base = work.deletingLastPathComponent()
-        if work.lastPathComponent == "work", base.lastPathComponent == ".codex" {
+        let local = work.lastPathComponent == "work" && base.lastPathComponent == ".codex"
+        if local {
             setenv("TMPDIR", base.appendingPathComponent("tmp").path, 1)
             setenv("XDG_CACHE_HOME", base.appendingPathComponent("cache").path, 1)
         }
-        _dashboard = State(initialValue: Dashboard())
+        if CommandLine.arguments.dropFirst() == ["--check-duet-mail"] {
+            guard local, DuetMailbox.backgroundEnabled else { return }
+            // The foreground app already owns polling and delivery when it is running.
+            guard let id = Bundle.main.bundleIdentifier,
+                  !NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: {
+                      $0.processIdentifier != getpid() && $0.activationPolicy == .regular
+                  }) else { return }
+            do {
+                try await Dashboard().checkMailOnce(at: work)
+            } catch { exit(1) }
+            return
+        }
+        DashboardApp.main()
     }
+}
+
+struct DashboardApp: App {
+    @State private var dashboard = Dashboard()
 
     var body: some Scene {
         Window(tr("AI 비서", "AI Assistants"), id: "dashboard") {

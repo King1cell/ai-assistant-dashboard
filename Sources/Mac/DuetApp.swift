@@ -36,6 +36,7 @@ struct DuetApp {
         guard await Task.detached(priority: .userInitiated, operation: { Self.signedByAnthropic(url) }).value else { return false }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = activate
+        config.hides = !activate
         config.addsToRecentItems = false
         guard let app = try? await NSWorkspace.shared.openApplication(at: url, configuration: config) else { return false }
         return app.bundleIdentifier == Self.identifier && app.bundleURL?.standardizedFileURL == url.standardizedFileURL
