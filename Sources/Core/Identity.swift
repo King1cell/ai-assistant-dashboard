@@ -6,6 +6,8 @@ struct Identity: Codable, Equatable {
     var instructions = ""
     var address = ""
     var egoProfile: String?
+    var syncProfile: Bool?
+    var profileDigest: String?
 
     var browserProfile: String? {
         guard let value = egoProfile?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }

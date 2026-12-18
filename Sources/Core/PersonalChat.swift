@@ -51,6 +51,7 @@ struct WebReceipt: Decodable {
     var answer: String?
     var messages: [WebMessage]?
     var posts: [String]?
+    var profile: RemoteProfile?
 }
 
 extension EgoSession {
@@ -60,17 +61,39 @@ extension EgoSession {
         let text: String?
         let source: String?
         let after: String?
+        var profilePath: String?
     }
 
     // The script and its JSON input travel through stdin. No shell, clipboard or auth export.
     static func converse(_ destination: WebDestination, text: String? = nil, source: String? = nil,
                          after: String? = nil, folder: URL) async -> WebReceipt {
-        guard let executable = LocalTool.egoBrowser,
-              let resource = Bundle.main.url(forResource: "PersonalChat", withExtension: "mjs"),
-              (text == nil) != (source == nil), text == nil || destination.service != .duet,
+        guard (text == nil) != (source == nil), text == nil || destination.service != .duet,
               (text?.utf8.count ?? 0) <= 196608 else { return WebReceipt(status: .blocked) }
         let request = Request(task: "Dashboard-" + UUID().uuidString, destination: destination,
                               text: text, source: source, after: after)
+        return await execute(request, script: "PersonalChat", folder: folder)
+    }
+
+    static func profile(_ destination: WebDestination, after: String?, folder: URL) async throws -> (RemoteProfile, Data?) {
+        guard destination.service != .duet else { throw DashboardError.blocked }
+        let path = folder.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path) }
+        let request = Request(task: "Dashboard-" + UUID().uuidString, destination: destination,
+                              text: nil, source: nil, after: after, profilePath: path.path)
+        let result = await execute(request, script: "PersonalProfile", folder: folder)
+        guard result.status == .read, let profile = result.profile else { throw DashboardError.connection }
+        if profile.digest == after { return (profile, nil) }
+        let media = try Data(contentsOf: path)
+        guard media.count <= 8_388_608, !media.isEmpty,
+              SHA256.hash(data: media).map({ String(format: "%02x", $0) }).joined() == profile.digest
+        else { throw DashboardError.attachment }
+        return (profile, media)
+    }
+
+    private static func execute(_ request: Request, script name: String, folder: URL) async -> WebReceipt {
+        guard let executable = LocalTool.egoBrowser,
+              let resource = Bundle.main.url(forResource: name, withExtension: "mjs")
+        else { return WebReceipt(status: .blocked) }
         return await Task.detached(priority: .userInitiated) {
             guard let js = try? String(contentsOf: resource, encoding: .utf8),
                   let input = try? JSONEncoder().encode(request) else { return WebReceipt(status: .blocked) }

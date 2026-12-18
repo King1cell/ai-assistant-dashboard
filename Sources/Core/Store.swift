@@ -97,6 +97,22 @@ final class Store {
         try run("INSERT OR REPLACE INTO settings VALUES(?,?)", id: "identities", data: encoder.encode(values))
     }
 
+    // Keep animation frames out of ordinary profile reads and snippet imports.
+    func animation(_ agent: Assistant) throws -> Data? {
+        var data: Data?
+        try run("SELECT body FROM settings WHERE id=?", id: "animation-" + agent.id) { data = $0 }
+        return data
+    }
+
+    func saveAnimation(_ data: Data?, for agent: Assistant) throws {
+        let id = "animation-" + agent.id
+        if let data {
+            try run("INSERT OR REPLACE INTO settings VALUES(?,?)", id: id, data: data)
+        } else {
+            try run("DELETE FROM settings WHERE id=?", id: id)
+        }
+    }
+
     func workspace() throws -> Workspace {
         var workspace = Workspace()
         try run("SELECT body FROM settings WHERE id='workspace'") {

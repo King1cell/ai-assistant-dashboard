@@ -47,5 +47,31 @@ extension DemoChecks {
         try require(posts.map(\.url.absoluteString) == ["https://www.instagram.com/p/sample/",
                             "https://www.instagram.com/reel/example/", "https://www.threads.com/@example/post/demo"],
                     "R26 photo, reel and Threads post links without tracking or duplicates")
+
+        let resting = AvatarPose.idle
+        let working = AvatarPose.working
+        try require(resting.row != working.row &&
+                    AvatarPose.frame(at: 0, durations: resting.milliseconds) !=
+                    AvatarPose.frame(at: 400, durations: resting.milliseconds),
+                    "R27 separate idle and work poses with changing idle frames")
+        var linked = lead
+        linked.syncProfile = true
+        let updated = RemoteProfile(name: "Example", instructions: "Short answers", digest: "new", video: false)
+        let latest = try updated.merged(into: linked, for: .dots, expected: linked, thumbnail: Data([1]))
+        try require(latest.name == "Example" && latest.instructions == "Short answers" &&
+                    latest.avatar != nil && WebDestination(.dots, identity: latest) == dots,
+                    "R28 update display fields without changing the connection")
+        var edited = linked
+        edited.name = "Edited locally"
+        var disabled = linked
+        disabled.syncProfile = false
+        var moved = linked
+        moved.address = "https://chatgpt.com/dots/other"
+        try require([edited, disabled, moved].allSatisfy { current in
+            (try? updated.merged(into: current, for: .dots, expected: linked, thumbnail: Data([1]))) == nil
+        } && (try? updated.merged(into: disabled, for: .dots, expected: disabled, thumbnail: Data([1]))) == nil,
+            "R28 ignore stale results, disconnected profiles and unsaved changes")
+        try require((try? updated.merged(into: linked, for: .dots, expected: linked, thumbnail: nil)) == nil,
+                    "R28 missing avatar keeps the last complete profile")
     }
 }

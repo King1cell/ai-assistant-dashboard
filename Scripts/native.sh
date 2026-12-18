@@ -26,7 +26,7 @@ case "${1:-}" in
         "$XDG_CACHE_HOME/draw-icon" "$icons"
         iconutil --convert icns "$icons" -o "$app/Contents/Resources/Dashboard.icns"
         "${compiler[@]}" Sources/Core/*.swift Sources/Mac/*.swift -o "$app/Contents/MacOS/Dashboard"
-        cp Scripts/PersonalChat.mjs "$app/Contents/Resources/"
+        cp Scripts/PersonalChat.mjs Scripts/PersonalProfile.mjs "$app/Contents/Resources/"
         cp Scripts/Info.plist "$app/Contents/Info.plist"
         codesign --force --sign - "$app"
         codesign --verify --strict "$app"
