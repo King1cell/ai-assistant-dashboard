@@ -12,7 +12,9 @@ struct JobDetail: View {
                 Avatar(assistant: job.assistant)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(job.assistant.id).font(.headline)
-                    Text(job.source).foregroundStyle(Color.quiet).font(.system(size: 12))
+                    Text(job.source + " · " + state.projectLabel(job.project))
+                        .foregroundStyle(Color.quiet).font(.system(size: 12))
+                        .lineLimit(1).truncationMode(.middle).help(job.project)
                 }
                 Spacer()
                 Status(stage: job.displayedStage)

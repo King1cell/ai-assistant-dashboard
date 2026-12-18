@@ -84,5 +84,6 @@ import Foundation
                     "R03 one of each after relaunch")
         try require(Limit.codex([:]).isEmpty, "R04 missing limit stays unknown")
         try await verifyDelivery(project: project, directory: root.appendingPathComponent("delivery"))
+        try verifyProjects(at: root)
     }
 }

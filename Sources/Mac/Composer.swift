@@ -9,8 +9,17 @@ struct Composer: View {
             HStack {
                 Text(tr("새 작업", "New task")).font(.title2.bold())
                 Spacer()
-                Label(state.projectName, systemImage: "folder").foregroundStyle(Color.quiet)
-                    .lineLimit(1).truncationMode(.middle)
+                Picker(tr("프로젝트", "Project"), selection: Binding(
+                    get: { state.draftPath ?? "" }, set: { state.chooseDraft($0) }
+                )) {
+                    ForEach(state.workspace.projects) { project in
+                        Text(state.projectLabel(project.path)).tag(project.path)
+                    }
+                }.frame(maxWidth: 285).disabled(state.checking)
+            }
+            if let path = state.draftPath {
+                Text(path).font(.system(size: 12)).foregroundStyle(Color.quiet)
+                    .lineLimit(1).truncationMode(.middle).help(path)
             }
             Picker(tr("담당", "Assistant"), selection: $state.draft.assistant) {
                 ForEach(Assistant.allCases.filter { $0.manual || $0 == .codex }) { agent in
@@ -32,8 +41,13 @@ struct Composer: View {
                         Button { state.draft.attachment = nil } label: { Image(systemName: "xmark.circle") }
                             .accessibilityLabel(tr("첨부 삭제", "Remove attachment"))
                     } else {
-                        Button { state.attach() } label: { Label(tr("문서 첨부", "Attach file"), systemImage: "paperclip") }
-                        if state.workspace.folder == state.example.path {
+                        if state.draftPath != state.general {
+                            Button { state.attach() } label: { Label(tr("문서 첨부", "Attach file"), systemImage: "paperclip") }
+                        } else {
+                            Text(tr("문서를 첨부하려면 폴더를 선택하세요.", "Select a project to attach a file."))
+                                .foregroundStyle(Color.quiet).font(.callout)
+                        }
+                        if state.draftPath == state.example.path {
                             Button(tr("예시 회의록", "Sample notes")) { state.attach(example: true) }
                         }
                     }
@@ -60,11 +74,11 @@ struct Composer: View {
                         InfoLine(tr("권한", "Access"), profile.access + " · " + profile.approvals)
                         InfoLine(tr("남은 한도", "Remaining"), quota)
                     }
-                    Text(tr("첨부한 내용이 요청에 포함돼요. Codex는 기존 권한으로 이 폴더에 접근할 수 있어요.",
-                            "The attachment is included. Existing Codex permissions apply to this folder."))
+                    Text(tr("Codex는 기존 권한으로 선택한 폴더에 접근해요.",
+                            "Existing Codex permissions apply to the selected folder."))
                         .font(.callout).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
                 } else if !state.checking {
-                    InfoLine(tr("모델", "Model"), state.inspection?.model ?? tr("확인 필요", "Check settings"))
+                    InfoLine(tr("모델", "Model"), state.inspection?.model ?? tr("실행 전 확인", "Check before sending"))
                     InfoLine(tr("남은 한도", "Remaining"), quota)
                     Text(tr("실행 조건을 확인하면 Codex 세션 한 개가 열려요.",
                             "Review opens one Codex session.")).foregroundStyle(Color.quiet)
@@ -90,9 +104,9 @@ struct Composer: View {
                     Button(tr("실행 조건 확인", "Review settings")) { Task { await state.review() } }
                         .buttonStyle(.borderedProminent).disabled(!state.draft.valid || state.checking)
                 } else {
-                Button(state.draft.assistant.manual ? tr("요청 준비", "Prepare") : tr("맡기기", "Assign")) {
-                    Task { await state.send() }
-                }.keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)
+                    Button(state.draft.assistant.manual ? tr("요청 준비", "Prepare") : tr("맡기기", "Assign")) {
+                        Task { await state.send() }
+                    }.keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)
                     .disabled(!state.canSubmit)
                 }
             }.controlSize(.large)
@@ -112,7 +126,8 @@ struct Composer: View {
     }
 
     var quota: String {
-        guard let info = state.inspection, !info.limits.isEmpty else { return tr("확인 불가", "Unknown") }
+        guard let info = state.inspection else { return tr("실행 전 확인", "Check before sending") }
+        guard !info.limits.isEmpty else { return tr("확인 불가", "Unknown") }
         return info.limits.map { $0.summary }.joined(separator: " · ")
     }
 }
@@ -126,40 +141,6 @@ struct InfoLine: View {
             Text(name).foregroundStyle(Color.quiet)
             Spacer(minLength: 4)
             Text(value).monospacedDigit().multilineTextAlignment(.trailing).textSelection(.enabled)
-        }
-    }
-}
-
-struct ProjectSettings: View {
-    let state: Dashboard
-    @State private var confirm = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(tr("연결 관리", "Connections")).font(.title2.bold())
-            HStack {
-                Label(state.projectName, systemImage: "folder").lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Button(tr("폴더 변경", "Change folder")) { state.chooseFolder() }.disabled(!state.canChange)
-            }
-            Text(state.workspace.folder ?? "").textSelection(.enabled).foregroundStyle(Color.quiet)
-            Toggle(tr("Claude Code 작업 관찰", "Observe Claude Code sessions"),
-                   isOn: Binding(get: { state.workspace.observing }, set: { state.observe($0) }))
-            Text(tr("이 폴더의 상태·시각·모델·사용량만 30일간 보관해요. 관찰을 끄면 새 기록을 읽지 않아요.",
-                    "Keep session metadata for 30 days. Turn observation off to stop reading new activity."))
-                .foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
-            Button(tr("외부 기록 지우기", "Clear external history"), role: .destructive) { confirm = true }
-            Divider()
-            InfoLine("Codex", state.inspection?.model ?? tr("설정 확인 필요", "Check settings"))
-            InfoLine("Gemini", LocalTool.antigravity == nil ? tr("연결 안 됨", "Not connected") :
-                     tr("Antigravity · 한도 조회", "Antigravity · Quota only"))
-            InfoLine("Muse · Duet · Dots", tr("직접 전달", "Manual handoff"))
-            HStack { Spacer(); Button(tr("닫기", "Done")) { state.managing = false }.keyboardShortcut(.defaultAction) }
-        }.padding(26).frame(width: 480)
-        .alert(tr("모든 폴더의 외부 기록을 지울까요?", "Clear external history for all folders?"), isPresented: $confirm) {
-            Button(tr("취소", "Cancel"), role: .cancel) {}
-            Button(tr("지우기", "Clear"), role: .destructive) { state.observe(state.workspace.observing, erase: true) }
-        } message: {
-            Text(tr("원래 세션과 앱에서 맡긴 일은 남아요.", "Original sessions and dashboard tasks are kept."))
         }
     }
 }

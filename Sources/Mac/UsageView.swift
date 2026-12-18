@@ -22,7 +22,7 @@ struct UsageView: View {
                     Text(tr("사용량", "Usage")).font(.system(size: 23, weight: .bold))
                     Spacer()
                     if state.checking { ProgressView().controlSize(.small) }
-                    if let date = state.inspection?.checked { Text(date, style: .time).foregroundStyle(Color.quiet) }
+                    if let date = (state.lastCheck ?? state.inspection)?.checked { Text(date, style: .time).foregroundStyle(Color.quiet) }
                     Button(tr("새로고침", "Refresh")) { Task { await state.refresh() } }.disabled(state.checking || state.sample)
                 }
                 Text(tr("남은 한도", "Remaining quota")).font(.title3.bold())
@@ -32,7 +32,7 @@ struct UsageView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(assistant.id).font(.system(size: 15, weight: .semibold))
                             Text(source(assistant)).foregroundStyle(Color.quiet)
-                            let limits = assistant == .codex ? state.inspection?.limits ?? [] : assistant == .gemini ? state.gemini : []
+                            let limits = assistant == .codex ? (state.lastCheck ?? state.inspection)?.limits ?? [] : assistant == .gemini ? state.gemini : []
                             if limits.isEmpty {
                                 Text(unavailable(assistant)).foregroundStyle(Color.quiet)
                             } else {

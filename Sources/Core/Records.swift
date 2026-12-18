@@ -49,14 +49,6 @@ struct Job: Identifiable, Codable, Equatable {
     }
 }
 
-struct Workspace: Codable {
-    var folder: String?
-    var observing = false
-    var since = Date.distantPast
-    var lookups = 0
-    var submissions = 0
-}
-
 enum DashboardError: Error {
     case storage, connection, changed, blocked, noReply, attachment
 }
