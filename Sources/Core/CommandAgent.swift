@@ -12,15 +12,17 @@ struct CommandReview: Equatable {
     var commandWildcard = false
     var permissionMode: String?
     var customRules = false
+    var choice: ModelChoice?
 
-    static func inspect(_ assistant: Assistant, at folder: URL) throws -> Self {
+    static func inspect(_ assistant: Assistant, at folder: URL, choice: ModelChoice? = nil) throws -> Self {
         // Recheck identity at send without repeating the quota command from review.
-        try checkAccount(assistant, at: folder, includeClaudeQuota: false).review
+        try checkAccount(assistant, at: folder, includeClaudeQuota: false, choice: choice).review
     }
 
     // Quota percentages can change between review and send. Compare the identity and policy only.
     static func checkAccount(_ assistant: Assistant, at folder: URL,
-                             includeClaudeQuota: Bool = true) throws -> (review: Self, limits: [Limit]) {
+                             includeClaudeQuota: Bool = true, choice: ModelChoice? = nil) throws -> (review: Self, limits: [Limit]) {
+        try choice?.validate(for: assistant)
         try PlanAccess.checkEnvironment(assistant)
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch assistant {
@@ -52,9 +54,9 @@ struct CommandReview: Equatable {
             let environment = ProcessInfo.processInfo.environment
             model = environment["ANTHROPIC_MODEL"] ?? model
             effort = environment["CLAUDE_CODE_EFFORT_LEVEL"] ?? effort
-            let review = Self(assistant: assistant, folder: folder, executable: url, model: model ?? "Claude Code",
-                              effort: effort, settings: Data(hash.finalize()), subscription: subscription,
-                              permissionMode: mode, customRules: customRules)
+            let review = Self(assistant: assistant, folder: folder, executable: url, model: choice?.model ?? model ?? "Claude Code",
+                              effort: choice?.effort ?? effort, settings: Data(hash.finalize()), subscription: subscription,
+                              permissionMode: mode, customRules: customRules, choice: choice)
             let limits = includeClaudeQuota ? claudeQuota(url, at: folder) : []
             return (review, limits)
         case .gemini:
@@ -85,11 +87,11 @@ struct CommandReview: Equatable {
             hash.update(data: login.data)
             hash.update(data: try JSONSerialization.data(withJSONObject: policy, options: .sortedKeys))
             let allowed = policy.object("permissions")["allow"] as? [String] ?? []
-            let review = Self(assistant: assistant, folder: folder, executable: url, model: model,
-                              effort: info.text("effort") ?? "", settings: Data(hash.finalize()),
+            let review = Self(assistant: assistant, folder: folder, executable: url, model: choice?.model ?? model,
+                              effort: choice?.effort ?? info.text("effort") ?? "", settings: Data(hash.finalize()),
                               subscription: "Google · Antigravity", commandWildcard: allowed.contains("command(*)"),
                               permissionMode: policy.text("toolPermission"),
-                              customRules: hasRules(policy.object("permissions")))
+                              customRules: hasRules(policy.object("permissions")), choice: choice)
             return (review, limits)
         default: throw DashboardError.blocked
         }
@@ -115,12 +117,17 @@ struct CommandReview: Equatable {
         return response
     }
 
-    private static func run(_ url: URL, _ arguments: [String], at folder: URL) throws -> (data: Data, status: Int32) {
-        let process = LocalTool.process(url, arguments, folder: folder)
+    static func run(_ url: URL, _ arguments: [String], at folder: URL, input: Data? = nil) throws -> (data: Data, status: Int32) {
+        let process = LocalTool.process(url, arguments, folder: folder, skipObsidianSummary: input != nil)
         let output = Pipe()
         process.standardOutput = output
-        process.standardInput = FileHandle.nullDevice
+        let pipe = input.map { _ in Pipe() }
+        if let pipe { process.standardInput = pipe } else { process.standardInput = FileHandle.nullDevice }
         try process.run()
+        if let pipe, let input {
+            defer { try? pipe.fileHandleForWriting.close() }
+            try pipe.fileHandleForWriting.write(contentsOf: input)
+        }
         DispatchQueue.global().asyncAfter(deadline: .now() + 16) {
             if process.isRunning { process.terminate() }
         }
@@ -155,7 +162,7 @@ struct CommandReview: Equatable {
     func submit(_ draft: Job, text: String, expected: CommandReview,
                 resuming prior: Job? = nil, save: (Job) throws -> Void) async throws {
         let folder = URL(fileURLWithPath: draft.project)
-        let check = try await Task.detached { try CommandReview.inspect(draft.assistant, at: folder) }.value
+        let check = try await Task.detached { try CommandReview.inspect(draft.assistant, at: folder, choice: draft.choice) }.value
         guard channel == nil, expected == check, draft.stage == .sending else { throw DashboardError.changed }
         var job = draft
         if let prior {
@@ -169,9 +176,13 @@ struct CommandReview: Equatable {
             .filter { !$0.isEmpty }.joined(separator: " · ")
         job.messageDigest = Data(SHA256.hash(data: Data(text.utf8)))
         let session = prior?.thread?.lowercased() ?? UUID().uuidString.lowercased()
-        let args = claude ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
+        var args = claude ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
                              "--verbose", "--permission-prompt-tool", "stdio",
                              prior == nil ? "--session-id" : "--resume", session] : ["acp", "--stdio"]
+        if claude, let choice = check.choice {
+            args += ["--model", choice.model]
+            if !choice.effort.isEmpty { args += ["--effort", choice.effort] }
+        }
         let process = LocalTool.process(check.executable, args, folder: folder, skipObsidianSummary: claude)
         let rpc = try RPC(process: process)
         channel = rpc
@@ -186,7 +197,8 @@ struct CommandReview: Equatable {
         } else {
             var ordinal = 1
             var lastMessage: String?
-            let id = try await Antigravity.open(rpc, folder: folder, existing: prior?.thread, expected: check) {
+            let id = try await Antigravity.open(rpc, folder: folder, existing: prior?.thread, expected: check,
+                                                restoreDefault: prior?.choice != nil && check.choice == nil) {
                 if $0.text("sessionUpdate") == "user_message_chunk" {
                     ordinal += 1
                     lastMessage = $0.object("content").text("text")

@@ -19,6 +19,7 @@ enum Screen: Equatable {
     let sample: Bool
     let briefings = BriefingCenter()
     let accounts = Accounts()
+    let benchmarks = BenchmarkSync()
     init(sample: Bool = false) {
         self.sample = sample
         if sample {
@@ -38,6 +39,7 @@ enum Screen: Equatable {
     private var inspections: [String: Inspection] = [:]
     private var catalogPath: String?
     private var catalog = [Assistant: Participant]()
+    var modelOptions = [Assistant: [ModelOption]]()
     var models: [Assistant: Participant] { draftPath == catalogPath ? catalog : [:] }
     private struct Slot: Hashable {
         let path: String
@@ -140,6 +142,7 @@ enum Screen: Equatable {
         guard !sample, store == nil else { return }
         do {
             let db = try await Task.detached(priority: .userInitiated) { try Store(directory: dir) }.value
+            benchmarks.open(dir)
             var stored = try db.workspace()
             let local = dir.deletingLastPathComponent().appendingPathComponent("General")
             try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true,
@@ -267,6 +270,9 @@ enum Screen: Equatable {
                 initial.assistant = last.coordination?.leader ?? last.assistant
                 initial.collaborate = last.coordination != nil
                 initial.automatic = last.automatic ?? false
+                if !initial.automatic {
+                    initial.choice = item?.turns.last(where: { $0.coordination?.role != .helper })?.choice
+                }
             }
             draft = drafts.removeValue(forKey: next) ?? initial
             draftError = nil
@@ -294,6 +300,7 @@ enum Screen: Equatable {
         openChat(path, id: "")
         if case .assistant(let agent) = page, draft.request.isEmpty {
             draft.automatic = false
+            draft.choice = nil
             draft.assistant = agent
         }
     }
@@ -451,6 +458,7 @@ enum Screen: Equatable {
         guard !Task.isCancelled, path == contextPath, workspace.includes(path) else { return }
         inspections[path] = snapshot
         lastCheck = snapshot
+        modelOptions.removeAll()
         catalogPath = path
         catalog = [:]
         catalog[.codex] = Participant(snapshot)
@@ -522,9 +530,14 @@ enum Screen: Equatable {
         PlanAccess.agents.filter { exclusion($0) == nil && models[$0]?.ready == true }
     }
 
+    private var eligibleSettings: [Assistant: ModelSettings] {
+        let available = candidates
+        return models.filter { available.contains($0.key) }.compactMapValues(\.settings)
+    }
+
     func recommend(_ text: String, previous: Assistant? = nil) -> Assistant? {
-        let kind = draft.collaborate ? WorkKind.deliverable(text) : WorkKind(text)
-        let scores = models.compactMapValues { $0.ready ? $0.settings?.index : nil }
+        let kind = WorkKind.deliverable(text)
+        let scores = benchmarks.data.comparison(kind, candidates: eligibleSettings)?.scores ?? [:]
         return kind.recommend(among: candidates, previous: previous, scores: scores)
     }
 
@@ -535,13 +548,16 @@ enum Screen: Equatable {
     }
 
     var routingReason: String {
-        if let entry = models[draft.assistant], entry.ready, let score = entry.settings?.index {
-            return tr("AA 종합 지수 ", "AA Intelligence Index ") + String(score)
+        let kind = WorkKind.deliverable(draft.request)
+        if let board = benchmarks.data.comparison(kind, candidates: eligibleSettings),
+           let score = board.scores[draft.assistant] {
+            return board.source.title + " · " + score.formatted(.number.precision(.fractionLength(0...2)))
         }
-        switch draft.collaborate ? WorkKind.deliverable(draft.request) : WorkKind(draft.request) {
-        case .research: return tr("조사·검색", "Research")
-        case .writing: return tr("설계·작성·검토", "Design, writing and review")
-        case .coding: return tr("코드·구현", "Implementation")
+        switch kind {
+        case .research: return tr("조사·검색 · 기본 순서", "Research · Default order")
+        case .design: return tr("UI 디자인 · 기본 순서", "UI design · Default order")
+        case .writing: return tr("작성·검토 · 기본 순서", "Writing · Default order")
+        case .coding: return tr("코딩 · 기본 순서", "Coding · Default order")
         case .followUp:
             if let last = chat?.last, (last.coordination?.leader ?? last.assistant) == draft.assistant { return tr("이전 담당", "Previous assistant") }
             return tr("기본 순서", "Default order")
@@ -590,13 +606,14 @@ enum Screen: Equatable {
         } catch { notice = tr("요청 상태가 바뀌었어요.", "Request changed.") }
     }
 
-    func reviewCommand(_ agent: Assistant, at folder: URL) async throws -> CommandReview {
-        let account = try await Task.detached { try CommandReview.checkAccount(agent, at: folder) }.value
+    func reviewCommand(_ agent: Assistant, at folder: URL, choice: ModelChoice? = nil) async throws -> CommandReview {
+        let account = try await Task.detached { try CommandReview.checkAccount(agent, at: folder, choice: choice) }.value
         if agent == .gemini { gemini = account.limits }
         if agent == .claude {
             updateClaudeQuota(account.limits)
             guard !workspace.exhausted(.claude) else { throw SubscriptionIssue.exhausted }
         }
+        if Limit.allowance(account.limits, model: account.review.model) == 0 { throw SubscriptionIssue.exhausted }
         return account.review
     }
 
@@ -611,9 +628,18 @@ enum Screen: Equatable {
         checking = true
         defer { checking = false }
         do {
+            let choice = draft.automatic || reviewing != nil ? nil : draft.choice
+            if let choice {
+                try choice.validate(for: draft.assistant)
+                let options = try await ModelOption.load(choice.agent, folder: URL(fileURLWithPath: path))
+                guard composing, draft.choice == choice, draftPath == path,
+                      options.contains(where: { $0.base == choice.base &&
+                          ($0.efforts.isEmpty ? choice.effort.isEmpty : $0.efforts.contains(choice.effort)) })
+                else { throw DashboardError.changed }
+            }
             if draft.assistant != .codex {
                 let agent = draft.assistant
-                let snapshot = try await reviewCommand(agent, at: URL(fileURLWithPath: path))
+                let snapshot = try await reviewCommand(agent, at: URL(fileURLWithPath: path), choice: choice)
                 guard composing, draft.assistant == agent, draftPath == path else { return }
                 commandReview = snapshot
                 await prepareParticipants(lead: Participant(snapshot, limits: limits(for: agent)), folder: snapshot.folder)
@@ -621,7 +647,7 @@ enum Screen: Equatable {
             }
             let client = try Codex(folder: URL(fileURLWithPath: path))
             prepared = client
-            let snapshot = try await client.prepare(resuming: prior)
+            let snapshot = try await client.prepare(resuming: prior, choice: choice)
             guard prepared === client, draftPath == path else { return }
             inspections[path] = snapshot
             lastCheck = snapshot
@@ -654,7 +680,7 @@ enum Screen: Equatable {
         await prepareHelpers(lead: lead, folder: folder)
         guard composing, draft.assistant == agent, draftPath == folder.path, !Task.isCancelled,
               catalogPath == folder.path else { return }
-        catalog[agent] = lead
+        if draft.automatic || draft.choice == nil { catalog[agent] = lead }
         if cooperating, !participants.isEmpty {
             for other in PlanAccess.agents where other != agent { catalog[other] = participants[other] }
         }
@@ -751,6 +777,7 @@ enum Screen: Equatable {
         let previous = prior
         job.created = job.updated
         job.automatic = draft.automatic
+        job.choice = draft.automatic || draft.assistant.personal ? nil : draft.choice
         job.conversation = chat?.id ?? job.id
         if let proposal = reviewing {
             guard proposal.request == draft.payload, proposal.proposalText(in: records) == message,
@@ -1103,12 +1130,20 @@ extension Dashboard {
         let approved = participants
         let folder = URL(fileURLWithPath: original.project)
         let plan = LeadRequest(id: group, leader: main, helpers: allowed)
+        let eligible = approved.filter { allowed.contains($0.key) }.compactMapValues(\.settings)
+        var hints = [Assistant: [String]]()
+        for kind in [WorkKind.coding, .research, .design, .writing] {
+            guard let board = benchmarks.data.comparison(kind, candidates: eligible) else { continue }
+            for (helper, score) in board.scores {
+                hints[helper, default: []].append(kind.rawValue + " " + String(format: "%.2f", score))
+            }
+        }
         let roster = allowed.map { helper in
             let quota = approved[helper]?.remaining.map { "\($0)% left" } ?? "unknown quota"
             let alias = name(helper)
             let nickname = helper.personal && alias != helper.id && message.contains(alias) ?
                 " (" + alias.filter { $0.isLetter || $0.isNumber } + ")" : ""
-            let benchmark = approved[helper]?.settings?.index.map { " | AA \($0)" } ?? ""
+            let benchmark = hints[helper].map { " | " + $0.joined(separator: ", ") } ?? ""
             return "\(helper.id) | \(helper.specialty)\(nickname) | \(quota)\(benchmark)"
         }.joined(separator: "\n")
         let reason = draft.automatic ? routingReason : tr("직접 선택", "Selected")
@@ -1186,6 +1221,7 @@ extension Dashboard {
             review.created = Date()
             review.conversation = original.chatID
             review.automatic = original.automatic
+            review.choice = original.choice
             review.coordination = Coordination(group: group, leader: main, role: .review, reason: reason)
             pending = review
             try await execute(review, message: prompt, agent: final, previous: first)

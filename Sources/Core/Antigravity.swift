@@ -3,7 +3,7 @@ import Foundation
 @MainActor enum Antigravity {
     // Resolve the session before sending the approved message. A load must never start a new turn.
     static func open(_ rpc: RPC, folder: URL, existing: String?, expected: CommandReview?,
-                     onUpdate: (Object) -> Void = { _ in }) async throws -> String {
+                     restoreDefault: Bool = false, onUpdate: (Object) -> Void = { _ in }) async throws -> String {
         func call(_ id: Int, _ method: String, _ params: Object) async throws -> Object {
             rpc.setTimeout(35)
             defer { rpc.clearTimeout() }
@@ -34,7 +34,27 @@ import Foundation
         let response = try await call(2, existing == nil ? "session/new" : "session/load", params)
         guard let session = response.text("sessionId") ?? existing, UUID(uuidString: session) != nil,
               existing == nil || session == existing else { throw DashboardError.changed }
-        if let expected {
+        if let expected, expected.choice != nil || restoreDefault {
+            // The ACP server may ignore configOptions on session/new. Check its effective values before prompting.
+            var options = response.objects("configOptions")
+            let desired = [("model", ModelSettings(expected).modelID), ("thought_level", expected.effort)]
+            for (index, pair) in desired.enumerated() where !pair.1.isEmpty {
+                let (id, value) = pair
+                guard let option = options.first(where: { $0.text("id") == id }) else { throw DashboardError.changed }
+                if option.text("currentValue") == value { continue }
+                guard option.objects("options").contains(where: { $0.text("value") == value }) else {
+                    throw DashboardError.changed
+                }
+                let result = try await call(6 + index, "session/set_config_option",
+                                            ["sessionId": session, "configId": id, "value": value])
+                options = result.objects("configOptions")
+            }
+            for (id, value) in desired where !value.isEmpty {
+                guard options.first(where: { $0.text("id") == id })?.text("currentValue") == value else {
+                    throw DashboardError.changed
+                }
+            }
+        } else if let expected {
             guard response.object("models").text("currentModelId") == expected.model else { throw DashboardError.changed }
             if let level = response.objects("configOptions").first(where: { $0.text("id") == "thought_level" }),
                !expected.effort.isEmpty, level.text("currentValue") != expected.effort { throw DashboardError.changed }

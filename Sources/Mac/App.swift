@@ -72,6 +72,7 @@ struct RootView: View {
                 NSApp.applicationIconImage = icon
             }
             await state.openStorage(at: work.appendingPathComponent("DashboardData"))
+            Task { await state.benchmarks.refresh() }
             await state.refresh()
             var nextCheck = Date()
             while !Task.isCancelled {
@@ -79,6 +80,7 @@ struct RootView: View {
                 await state.scan()
                 if Date() >= nextCheck && state.canCompose && !state.briefings.running {
                     nextCheck = Date().addingTimeInterval(900)
+                    Task { await state.benchmarks.refresh() }
                     Task {
                         await state.briefings.poll(in: state)
                         await state.syncProfiles()

@@ -60,6 +60,7 @@ struct Permission {
     func close() { rpc.close() }
 
     private var reviewed: Profile?
+    private var selected: ModelChoice?
     private var approvedSettings: Data?
     private var submitted = false
     private var previous: Job?
@@ -94,24 +95,33 @@ struct Permission {
     }
 
     // One thread for the review and send steps. Inherit all effective settings.
-    func prepare(resuming prior: Job? = nil, ephemeral: Bool = false) async throws -> Inspection {
+    func prepare(resuming prior: Job? = nil, ephemeral: Bool = false, choice: ModelChoice? = nil) async throws -> Inspection {
         guard threadID.isEmpty else { throw DashboardError.blocked }
         try await rpc.initialize()
         let (snapshot, fingerprint) = try await snapshot()
         let subscription = try snapshot.subscription.get()
+        try choice?.validate(for: .codex)
+        var options: Object = ["cwd": folder.path]
+        if let choice {
+            options["model"] = choice.model
+            if !choice.effort.isEmpty { options["config"] = ["model_reasoning_effort": choice.effort] }
+        } else if prior?.choice != nil, let config = snapshot.configuration, !config.model.isEmpty {
+            options["model"] = config.model
+            if !config.effort.isEmpty { options["config"] = ["model_reasoning_effort": config.effort] }
+        }
         let response: Object
         if let prior {
             guard prior.project == folder.path, prior.assistant == .codex, !prior.external,
                   prior.canContinue, let thread = prior.thread, let turn = prior.turn else {
                 throw DashboardError.blocked
             }
-            response = try await rpc.request("thread/resume", ["threadId": thread, "cwd": folder.path])
+            options["threadId"] = thread
+            response = try await rpc.request("thread/resume", options)
             let restored = response.object("thread")
             guard restored.text("id") == thread, restored.text("cwd") == folder.path,
                   restored.objects("turns").last?.text("id") == turn else { throw DashboardError.changed }
             previous = prior
         } else {
-            var options: Object = ["cwd": folder.path]
             if ephemeral { options["ephemeral"] = true }
             response = try await rpc.request("thread/start", options)
         }
@@ -119,6 +129,11 @@ struct Permission {
         threadID = id
         var info = snapshot
         info.profile = try Profile(thread: response, subscription: subscription, folder: folder)
+        if let model = options.text("model"), info.profile?.model != model { throw DashboardError.changed }
+        if let effort = options.object("config").text("model_reasoning_effort"), info.profile?.effort != effort {
+            throw DashboardError.changed
+        }
+        selected = choice
         reviewed = info.profile
         approvedSettings = fingerprint
         return info
@@ -154,7 +169,7 @@ struct Permission {
     }
 
     func submit(_ draft: Job, text: String, expected: Profile, save: (Job, Permission?) throws -> Void) async throws {
-        guard !submitted, !threadID.isEmpty, reviewed == expected, draft.assistant == .codex else { throw DashboardError.blocked }
+        guard !submitted, !threadID.isEmpty, reviewed == expected, draft.choice == selected, draft.assistant == .codex else { throw DashboardError.blocked }
         if let previous, previous.chatID != draft.chatID { throw DashboardError.changed }
         submitted = true
         let (live, fingerprint) = try await snapshot()
@@ -170,7 +185,12 @@ struct Permission {
         job.precedingTurn = previous?.turn
         try save(job, nil) // This commit must succeed before the only turn/start.
         let input: [Object] = [["type": "text", "text": text]]
-        let turn = try await rpc.request("turn/start", ["threadId": threadID, "input": input]).object("turn")
+        var params: Object = ["threadId": threadID, "input": input]
+        if selected != nil {
+            params["model"] = expected.model
+            params["effort"] = expected.effort
+        }
+        let turn = try await rpc.request("turn/start", params).object("turn")
         guard let id = turn.text("id") else { throw DashboardError.noReply }
         turnID = id
         job.turn = id

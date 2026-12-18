@@ -107,7 +107,7 @@ struct ChatInput: View {
     private var assistantMenu: some View {
         Button { choosing = true } label: {
             let title = state.draft.automatic ? automaticTitle :
-                (state.draft.collaborate ? tr("메인 · ", "Lead · ") : "") + state.name(state.draft.assistant)
+                (state.draft.collaborate ? tr("메인 · ", "Lead · ") : "") + manualTitle
             HStack(spacing: 5) {
                 Label(title, systemImage: state.draft.automatic ? "sparkles" : state.draft.assistant.symbol)
                     .lineLimit(1).fontWeight(.medium)
@@ -115,13 +115,17 @@ struct ChatInput: View {
             }
         }.buttonStyle(.borderless).frame(maxWidth: 175, alignment: .leading)
             .accessibilityLabel(tr("메인 선택", "Choose lead"))
-            .accessibilityValue(state.draft.automatic ? automaticTitle : state.name(state.draft.assistant))
+            .accessibilityValue(state.draft.automatic ? automaticTitle : manualTitle)
             .popover(isPresented: $choosing, arrowEdge: .top) {
                 ModelPicker(state: state, select: select) {
                     choosing = false
                     planning = true
                 }
             }
+    }
+
+    private var manualTitle: String {
+        state.draft.choice?.title ?? state.models[state.draft.assistant]?.settings?.title ?? state.name(state.draft.assistant)
     }
 
     private var automaticTitle: String {
@@ -132,6 +136,7 @@ struct ChatInput: View {
     private func select(_ agent: Assistant?) {
         choosing = false
         state.draft.automatic = agent == nil
+        if agent == nil || agent?.personal == true { state.draft.choice = nil }
         if let agent {
             state.draft.assistant = agent
             if agent.personal { state.draft.collaborate = false }

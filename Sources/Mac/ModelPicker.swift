@@ -2,16 +2,8 @@ import SwiftUI
 
 extension ModelSettings {
     var title: String {
-        switch modelID {
-        case "": tr("모델 미확인", "Model unknown")
-        case "gpt-6.3-astra": "GPT-6.3 Astra"
-        case "gemini-4-neon": "Gemini 4 Neon"
-        case "gemini-4-argon": "Gemini 4 Argon"
-        case "claude-opus-5": "Claude Opus 5"
-        case "claude-opus-5-5", "claude-opus-5.5": "Claude Opus 5.5"
-        case "claude-fable-5-2", "claude-fable-5.2": "Claude Fable 5.2"
-        default: model
-        }
+        if modelID.isEmpty { return tr("모델 미확인", "Model unknown") }
+        return ModelChoice(agent: agent, model: model, effort: effort).title
     }
 
     var reasoning: String {
@@ -24,6 +16,8 @@ extension ModelSettings {
         case "high": value = tr("높음", "High")
         case "xhigh": value = tr("매우 높음", "Extra high")
         case "max": value = tr("최대", "Max")
+        case "ultra": value = tr("울트라", "Ultra")
+        case "persistent": value = tr("지속", "Persistent")
         case "": value = tr("미확인", "Unknown")
         default: value = effort
         }
@@ -76,132 +70,201 @@ extension ModelSettings {
     var needsAccessCheck: Bool { agent == .codex && (sandbox == nil || approval == nil) }
 }
 
+extension ModelChoice {
+    var title: String {
+        let parts = base.split(separator: "-").map(String.init)
+        switch agent {
+        case .claude where parts.count >= 3:
+            return parts[1].capitalized + " " + parts.dropFirst(2).prefix(2).filter { $0.count < 8 }.joined(separator: ".")
+        case .gemini: return parts.map { $0.capitalized }.joined(separator: " ")
+        case .codex where parts.first == "gpt":
+            return "GPT-" + parts.dropFirst().map { $0.capitalized }.joined(separator: " ")
+        default: return base
+        }
+    }
+}
+
 struct ModelPicker: View {
     let state: Dashboard
     let select: (Assistant?) -> Void
     let plan: () -> Void
-    @State private var hover: Assistant?
-    @FocusState private var focused: Assistant?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var catalog: [Assistant: [ModelOption]] { state.modelOptions }
+    @State private var loading = false
+    @State private var hover: String?
+    @State private var current: ModelOption?
+    @State private var position = 0.0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        ZStack(alignment: .topLeading) {
+            if let current, let settings = state.models[current.agent]?.settings {
+                detail(current, settings).transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                list.transition(.move(edge: .leading).combined(with: .opacity))
+            }
+        }
+        .frame(width: 312, height: 406, alignment: .topLeading).clipped()
+        .padding(12)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: current)
+        .task(id: state.draftPath) { await load() }
+    }
+
+    private func shortName(_ agent: Assistant) -> String {
+        let name = state.name(agent)
+        guard name == agent.id else { return name }
+        switch agent {
+        case .dots: return "Dots"
+        case .muse: return "Muse"
+        case .duet: return "Duet"
+        default: return name
+        }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(tr("메인 선택", "Choose lead")).font(.headline)
                 Spacer()
-                if state.checking { ProgressView().controlSize(.small) }
-                Button { Task { await state.loadModels(force: true) } } label: {
+                if loading || state.checking { ProgressView().controlSize(.small) }
+                Button { Task { await load(force: true) } } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 24, height: 24)
-                }.disabled(state.checking).accessibilityLabel(tr("모델 설정 새로고침", "Refresh model settings"))
+                }.disabled(loading || state.checking).accessibilityLabel(tr("새로고침", "Refresh"))
             }.padding(.horizontal, 9)
-            Button { select(nil) } label: {
-                HStack {
-                    Label(tr("자동 배분", "Auto assign"), systemImage: "sparkles")
-                    Spacer()
-                    if state.draft.automatic {
-                        if state.draft.valid, let lead = state.recipient {
-                            Text(state.name(lead)).foregroundStyle(Color.quiet)
+            row("auto", tr("자동 배분", "Auto assign"), "sparkles", state.draft.automatic) { select(nil) }
+            Divider()
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(options) { item in
+                        let selected = !state.draft.automatic && state.draft.assistant == item.agent &&
+                            (state.draft.choice?.base ?? state.models[item.agent]?.settings?.modelID) == item.base
+                        row(item.id, item.name, item.agent.symbol, selected, detail: true) {
+                            let picked = state.draft.choice
+                            let active = picked?.base == item.base ? picked?.effort : state.models[item.agent]?.settings?.effort
+                            position = Double(item.efforts.firstIndex(of: active ?? "") ??
+                                              item.efforts.firstIndex(of: item.preferred) ?? 0)
+                            current = item
                         }
-                        check
                     }
-                }.padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
-            }
-            .accessibilityAddTraits(state.draft.automatic ? .isSelected : [])
-            Divider()
-            HStack {
-                Text(tr("모델 및 권한", "Model and access"))
-                Spacer()
-                Text(tr("종합 지수", "Intelligence Index"))
-            }.font(.caption).foregroundStyle(Color.quiet).padding(.horizontal, 10).padding(.top, 3)
-            ForEach(PlanAccess.agents) { agent in
-                choice(agent, settings: state.models[agent]?.settings)
-            }
-            HStack {
-                Link("Artificial Analysis ↗", destination: URL(string: "https://artificialanalysis.ai/")!)
-                    .help(tr("종합 지수 · 모델과 추론 강도가 일치할 때만 표시", "Intelligence Index · Exact model and effort only"))
-                Text(tr("2026.12.18 기준", "Dec 18, 2026"))
-                Spacer()
-                if state.models[.codex]?.settings?.needsAccessCheck == true {
-                    Button(tr("Codex 권한 확인", "Check Codex access")) {
-                        Task { await state.checkCodexAccess() }
-                    }.disabled(state.checking).foregroundStyle(Color.brand)
-                        .help(tr("임시 세션에서 확인해요. 메시지는 보내지 않아요.", "Uses a temporary session without sending a message."))
+                    if loading && options.isEmpty {
+                        ProgressView().controlSize(.small).padding(.top, 24)
+                    }
+                    if !loading && !state.checking {
+                        ForEach(PlanAccess.agents.filter { catalog[$0]?.isEmpty != false }) { agent in
+                            let name = state.models[agent]?.settings?.title ?? agent.id
+                            row(agent.id, name, agent.symbol, !state.draft.automatic && state.draft.assistant == agent) {
+                                state.draft.choice = nil
+                                select(agent)
+                            }.help(state.exclusion(agent) ?? tr("기존 앱 설정 사용", "Use app defaults"))
+                        }
+                    }
                 }
-            }.font(.caption).foregroundStyle(Color.quiet).padding(.horizontal, 10).padding(.bottom, 4)
+            }
             Divider()
-            ForEach(Assistant.allCases.filter(\.personal)) { agent in
-                choice(agent, settings: nil)
+            HStack(spacing: 4) {
+                ForEach(Assistant.allCases.filter(\.personal)) { agent in
+                    row(agent.id, shortName(agent), agent.symbol, !state.draft.automatic && state.draft.assistant == agent) {
+                        select(agent)
+                    }.help(state.name(agent))
+                }
             }
             Divider()
             Button(action: plan) {
                 Label(state.draft.attachment == nil ? tr("협업 계획…", "Plan collaboration…") :
                         tr("협업 · 첨부 삭제 필요", "Team · Remove attachment first"), systemImage: "person.2")
-                    .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                     .contentShape(Rectangle())
             }.disabled(!state.canCompose || state.checking || state.draft.attachment != nil)
-        }.buttonStyle(.plain).padding(10).frame(width: 430)
+        }.buttonStyle(.plain)
     }
 
-    private var check: some View {
-        Image(systemName: "checkmark").font(.body.bold()).foregroundStyle(Color.brand)
+    private var options: [ModelOption] {
+        let all = PlanAccess.agents.flatMap { catalog[$0] ?? [] }
+        let first = PlanAccess.agents.compactMap { catalog[$0]?.first }
+        let defaults = all.filter { $0.base == state.models[$0.agent]?.settings?.modelID && !first.contains($0) }
+        let pinned = first + defaults
+        return pinned + all.filter { !pinned.contains($0) }
     }
 
-    private func choice(_ agent: Assistant, settings: ModelSettings?) -> some View {
-        let selected = !state.draft.automatic && state.draft.assistant == agent
-        let unavailable = state.exclusion(agent) ?? tr("설정 미확인", "Settings unavailable")
-        let subtitle: String
-        if agent.browserChat {
-            subtitle = state.name(agent) == agent.id ? "Ego Lite" : (agent == .muse ? "Muse" : "Dots")
-        } else {
-            subtitle = agent == .duet && DuetApp.installed() != nil ? tr("Mac 앱", "Mac app") : tr("직접 전달", "Manual")
-        }
-        return Button { select(agent) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: agent.symbol).frame(width: 18)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 7) {
-                        Text(state.name(agent)).fontWeight(.medium).lineLimit(1)
-                        if let settings {
-                            Text(settings.title + (agent == .gemini ? " · Antigravity" : ""))
-                                .foregroundStyle(Color.quiet).lineLimit(1).truncationMode(.middle)
-                        } else if agent.personal {
-                            Text(subtitle).foregroundStyle(Color.quiet)
-                        }
-                    }
-                    if !agent.personal {
-                        if let settings {
-                            HStack(spacing: 5) {
-                                Text(settings.reasoning)
-                                Text("·")
-                                Text(settings.access).foregroundStyle(settings.commandWildcard ? Color.warning : Color.quiet)
-                            }.font(.callout).foregroundStyle(Color.quiet)
-                        } else {
-                            Text(state.checking ? tr("확인 중…", "Checking…") : unavailable)
-                                .font(.callout).foregroundStyle(Color.quiet)
-                        }
-                    }
-                }
+    private func row(_ id: String, _ name: String, _ icon: String, _ selected: Bool,
+                     detail: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: icon).frame(width: 16)
+                Text(name).lineLimit(1)
                 Spacer(minLength: 0)
-                if !agent.personal {
-                    if selected { check }
-                    Text(settings?.index.map(String.init) ?? "—").monospacedDigit().foregroundStyle(Color.quiet)
-                        .accessibilityLabel(settings?.index.map { tr("종합 지수 \($0)", "Intelligence Index \($0)") } ??
-                                            tr("비교 점수 없음", "No comparable score"))
-                } else if selected { check }
+                if selected { Image(systemName: "checkmark").foregroundStyle(Color.brand) }
+                if detail { Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.quiet) }
             }
-            .padding(.horizontal, 10).padding(.vertical, agent.personal ? 7 : 9)
-            .background(selected ? Color.brand.opacity(0.10) : hover == agent ? Color.primary.opacity(0.06) : .clear,
+            .padding(.horizontal, 8).frame(height: 32)
+            .background(selected ? Color.brand.opacity(0.10) : hover == id ? Color.primary.opacity(0.06) : .clear,
                         in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
+        }.accessibilityAddTraits(selected ? .isSelected : []).onHover { hover = $0 ? id : nil }
+    }
+
+    private func detail(_ item: ModelOption, _ defaults: ModelSettings) -> some View {
+        let level = item.efforts.isEmpty ? "" : item.efforts[min(Int(position), item.efforts.count - 1)]
+        let choice = item.selection(level)
+        var effective = defaults
+        effective.model = choice.model
+        effective.effort = level
+        return VStack(alignment: .leading, spacing: 18) {
+            Button(tr("모델 목록", "Models"), systemImage: "chevron.left") { current = nil }.buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.name).font(.title2.bold())
+                Text(item.agent == .gemini ? "Gemini · Antigravity" : item.agent.id).foregroundStyle(Color.quiet)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Text(level.isEmpty ? tr("추론 · 모델 기본값", "Reasoning · Model default") : effective.reasoning).font(.headline)
+                if item.efforts.count > 1 {
+                    Slider(value: $position, in: 0...Double(item.efforts.count - 1), step: 1)
+                        .accessibilityLabel(tr("추론 강도", "Reasoning effort")).accessibilityValue(effective.reasoning)
+                    HStack {
+                        Text(item.efforts.first ?? "")
+                        Spacer()
+                        Text(item.efforts.last ?? "")
+                    }.font(.caption).foregroundStyle(Color.quiet)
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(tr("접근 권한", "Access")).font(.headline)
+                if effective.needsAccessCheck {
+                    Button(tr("세션 권한 확인", "Check session access")) {
+                        Task { await state.checkCodexAccess() }
+                    }.disabled(state.checking)
+                } else {
+                    Text(effective.access).foregroundStyle(effective.commandWildcard ? Color.warning : Color.quiet)
+                }
+            }
+            Spacer(minLength: 4)
+            Button(tr("이 대화에 적용", "Apply to this chat")) {
+                state.draft.choice = choice
+                select(item.agent)
+            }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+                .disabled(state.checking)
+        }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func load(force: Bool = false) async {
+        guard let path = state.draftPath, !loading else { return }
+        loading = true
+        defer { loading = false }
+        while state.checking {
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
         }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(settings?.raw ?? (agent.personal ? subtitle : unavailable))
-        .onHover { inside in hover = inside ? agent : nil }
-        .focused($focused, equals: agent)
-        .onMoveCommand { direction in
-            let items = Assistant.allCases
-            guard let i = items.firstIndex(of: agent) else { return }
-            if direction == .down { focused = items[(i + 1) % items.count] }
-            if direction == .up { focused = items[(i + items.count - 1) % items.count] }
+        await state.loadModels(force: force)
+        guard !Task.isCancelled, state.draftPath == path else { return }
+        let folder = URL(fileURLWithPath: path)
+        let connected = PlanAccess.agents.filter { state.models[$0]?.settings != nil }
+        await withTaskGroup(of: (Assistant, [ModelOption]).self) { group in
+            for agent in connected where catalog[agent]?.isEmpty != false {
+                group.addTask { (agent, (try? await ModelOption.load(agent, folder: folder)) ?? []) }
+            }
+            for await (agent, options) in group {
+                guard !Task.isCancelled, path == state.draftPath else { return }
+                state.modelOptions[agent] = options
+            }
         }
     }
 }

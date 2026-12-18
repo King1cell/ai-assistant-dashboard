@@ -6,12 +6,15 @@ struct AccountsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selection: Assistant?
     @State private var confirming = false
+    @State private var showingBenchmarks = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack {
                 Text(tr("계정 및 구독", "Accounts & subscriptions")).font(.title2.bold())
                 Spacer()
+                Button(tr("벤치마크", "Benchmarks")) { showingBenchmarks = true }
+                    .disabled(accounts.authorizing != nil)
                 Button(tr("다시 확인", "Check again"), systemImage: "arrow.clockwise") {
                     Task { await refresh() }
                 }.disabled(accounts.busy)
@@ -47,6 +50,7 @@ struct AccountsView: View {
             }.frame(minHeight: 28)
         }.padding(24).frame(width: 580)
             .interactiveDismissDisabled(accounts.authorizing != nil)
+            .sheet(isPresented: $showingBenchmarks) { BenchmarkPanel(sync: state.benchmarks) }
             .task { await refresh() }
             .alert(tr("다시 로그인할까요?", "Sign in again?"), isPresented: $confirming, presenting: selection) { agent in
                 Button(tr("취소", "Cancel"), role: .cancel) {}
@@ -104,5 +108,93 @@ struct AccountsView: View {
             await accounts.signIn(agent, folder: URL(fileURLWithPath: general), project: URL(fileURLWithPath: path))
             await state.refresh()
         }
+    }
+}
+
+struct BenchmarkPanel: View {
+    let sync: BenchmarkSync
+    @Environment(\.dismiss) private var dismiss
+    @State private var key = ""
+    @State private var removing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(tr("벤치마크", "Benchmarks")).font(.title2.bold())
+                Spacer()
+                if sync.working { ProgressView().controlSize(.small) }
+                Button(tr("새로고침", "Refresh"), systemImage: "arrow.clockwise") {
+                    Task { await sync.refresh(force: true) }
+                }.disabled(sync.working)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Artificial Analysis").font(.headline)
+                    if sync.connected {
+                        Label(tr("연결됨", "Connected"), systemImage: "checkmark.circle").foregroundStyle(Color.quiet)
+                    }
+                    Spacer()
+                    Link(tr("무료 키 발급 ↗", "Get a free key ↗"),
+                         destination: URL(string: "https://artificialanalysis.ai/api-key-management-redirect")!)
+                }
+                HStack {
+                    SecureField(tr("무료 Data API 키", "Free Data API key"), text: $key)
+                        .textFieldStyle(.roundedBorder).onSubmit(connect)
+                    Button(sync.connected ? tr("교체", "Replace") : tr("연결", "Connect"), action: connect)
+                        .buttonStyle(.borderedProminent).disabled(key.isEmpty || sync.working)
+                }
+                Text(tr("키는 이 Mac의 키체인에 저장해요. 무료 코딩 지수만 조회해요.",
+                        "Stored in this Mac’s Keychain for free coding scores only."))
+                    .font(.callout).foregroundStyle(Color.quiet)
+            }.padding(14).background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 8) {
+                Text(tr("작업별 기준 · 하루 한 번 갱신", "Task rankings · Updated daily")).font(.headline)
+                ForEach(BenchmarkSource.allCases, id: \.self) { source in
+                    HStack {
+                        Link(source.title + " ↗", destination: source.link)
+                        Spacer()
+                        if let board = sync.data.boards[source] {
+                            Text(board.checked, format: .dateTime.month().day().hour().minute())
+                        } else if source == .artificialAnalysis && !sync.connected {
+                            Text(tr("키 미연결", "No key"))
+                        } else { Text("—") }
+                    }.foregroundStyle(Color.quiet)
+                }
+                if let board = sync.data.boards[.artificialAnalysis], board.scores.isEmpty {
+                    let missing = board.coverage.map { $0.models == $0.missing } ?? false
+                    Text(missing ? tr("공식 코딩 점수 미제공 · BenchLeader 사용", "No official coding scores · Using BenchLeader") :
+                            tr("공식 코딩 점수 일치 항목 없음 · BenchLeader 사용", "No matching coding scores · Using BenchLeader"))
+                        .font(.callout).foregroundStyle(Color.warning)
+                }
+                Text(tr("코딩은 공식 지수, 다음은 BenchLeader 순으로 확인해요. 모델과 강도가 일치하는 후보가 두 개 미만이면 업무별 기본 순서를 써요.",
+                        "Coding falls back to BenchLeader. With fewer than two matching models and efforts, task defaults apply."))
+                    .foregroundStyle(Color.quiet).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Link("BenchLeader · Arena / CC BY 4.0 ↗", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                    .font(.caption)
+            }
+            if let message = sync.message {
+                Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if sync.connected {
+                    Button(tr("Mac에서 키 삭제", "Remove key from Mac"), role: .destructive) { removing = true }
+                        .disabled(sync.working)
+                }
+                Spacer()
+                Button(tr("닫기", "Close")) { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(22).frame(width: 492).onDisappear { key = "" }
+        .alert(tr("키체인에서 키를 삭제할까요?", "Remove key from Keychain?"), isPresented: $removing) {
+            Button(tr("삭제", "Remove"), role: .destructive) { Task { await sync.disconnect() } }
+            Button(tr("취소", "Cancel"), role: .cancel) {}
+        }
+    }
+
+    private func connect() {
+        guard !key.isEmpty, !sync.working else { return }
+        let input = key
+        key = ""
+        Task { await sync.connect(input) }
     }
 }

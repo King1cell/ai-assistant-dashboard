@@ -20,34 +20,37 @@ extension Assistant {
     }
 }
 
-enum WorkKind {
-    case research, writing, coding, followUp
+enum WorkKind: String {
+    case research, design, writing, coding, followUp
 
     init(_ text: String) {
         let request = text.lowercased()
         func matches(_ terms: [String]) -> Bool { terms.contains(where: request.contains) }
         if matches(["조사", "검색", "출처", "리서치", "research", "search", "sources"]) {
             self = .research
+        } else if matches(["디자인", "시안", "레이아웃", "화면 설계", "ui 설계", "design", "layout", "mockup", "wireframe"]) {
+            self = .design
         } else if matches(["검토", "요약", "리뷰", "번역", "다듬", "review", "summar", "translate"]) {
             self = .writing
-        } else if matches(["구현", "개발", "코드", "버그", "테스트", "implement", "code", "fix", "test"]) {
+        } else if matches(["구현", "개발", "코딩", "코드", "버그", "테스트", "implement", "coding", "code", "fix", "test"]) {
             self = .coding
-        } else if matches(["문장", "문서", "작성", "정리", "write", "draft", "document"]) {
+        } else if matches(["글쓰기", "문장", "문서", "작성", "정리", "write", "writing", "draft", "document"]) {
             self = .writing
         } else { self = .followUp }
     }
 
     func recommend(among eligible: [Assistant], previous: Assistant? = nil,
-                   scores: [Assistant: Int] = [:]) -> Assistant? {
+                   scores: [Assistant: Double] = [:]) -> Assistant? {
         let order = priority(previous: previous).filter(eligible.contains)
-        guard let highest = order.compactMap({ scores[$0] }).max() else { return order.first }
+        let comparable = order.compactMap { scores[$0] }
+        guard comparable.count >= 2, let highest = comparable.max() else { return order.first }
         return order.first { scores[$0] == highest }
     }
 
     func priority(previous: Assistant?) -> [Assistant] {
         switch self {
         case .research: return [.gemini, .claude, .codex]
-        case .writing: return [.claude, .codex, .gemini]
+        case .design, .writing: return [.claude, .codex, .gemini]
         case .coding: return [.codex, .claude, .gemini]
         case .followUp:
             let agents: [Assistant] = [.codex, .claude, .gemini]

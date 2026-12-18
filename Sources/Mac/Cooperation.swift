@@ -37,7 +37,7 @@ struct Participant {
         settings = nil
     }
 
-    @MainActor static func check(_ assistant: Assistant, folder: URL, verifyAccess: Bool = false) async -> Self? {
+    @MainActor static func check(_ assistant: Assistant, folder: URL, verifyAccess: Bool = false, choice: ModelChoice? = nil) async -> Self? {
         do {
             if assistant == .codex {
                 let client = try Codex(folder: folder)
@@ -46,7 +46,7 @@ struct Participant {
                 if verifyAccess { return try await Self(client.prepare(ephemeral: true)) }
                 return try await Self(client.inspect())
             }
-            let account = try await Task.detached { try CommandReview.checkAccount(assistant, at: folder) }.value
+            let account = try await Task.detached { try CommandReview.checkAccount(assistant, at: folder, choice: choice) }.value
             return Self(account.review, limits: account.limits)
         } catch { return nil }
     }
@@ -57,13 +57,13 @@ struct Participant {
         case .codex(let settings):
             let client = try Codex(folder: folder)
             do {
-                let snapshot = try await client.prepare(resuming: prior)
+                let snapshot = try await client.prepare(resuming: prior, choice: prior?.choice)
                 guard snapshot.accountSettings == settings, let profile = snapshot.profile,
                       Participant(snapshot)?.ready == true, ModelSettings(profile) == self.settings else { throw DashboardError.changed }
                 return .codex(client, profile)
             } catch { client.close(); throw error }
         case .command(let approved):
-            guard let now = await Self.check(approved.assistant, folder: folder), now.ready,
+            guard let now = await Self.check(approved.assistant, folder: folder, choice: approved.choice), now.ready,
                   case .command(let current) = now.route, approved == current else { throw DashboardError.changed }
             return .command(approved)
         case .personal: throw DashboardError.blocked
