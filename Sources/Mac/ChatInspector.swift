@@ -92,9 +92,7 @@ struct ChatInspector: View {
     }
 
     private func activity(_ chat: Conversation?) -> some View {
-        let tasks = (chat?.turns ?? []).filter {
-            !$0.assistant.manual && $0.stage != .requested && !($0.stage == .stopped && $0.profile == nil)
-        }
+        let tasks = (chat?.turns ?? []).filter(\.countsAsSubmission)
         let auxiliary = chat?.auxiliary(in: state.records) ?? []
         return VStack(alignment: .leading, spacing: 13) {
             Text(tr("대화 사용량", "Chat usage")).font(.headline)

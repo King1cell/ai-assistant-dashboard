@@ -56,7 +56,7 @@ extension Store {
                  group: UUID, text: String) throws -> Job {
         let proposal = Job(id: id.uuidString, project: project, assistant: to, stage: .requested,
                            request: text, delegation: Delegation(from: from, group: group))
-        guard from != to, [.codex, .claude].contains(from), !to.manual,
+        guard from != to, [.codex, .claude].contains(from), !to.personal,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 32768,
               !text.contains("\0") else { throw DashboardError.blocked }
         var result = proposal

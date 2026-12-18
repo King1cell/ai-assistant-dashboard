@@ -102,6 +102,10 @@ private struct MessageView: View {
             HStack {
                 Spacer(minLength: 38)
                 VStack(alignment: .trailing, spacing: 8) {
+                    if let feed = job.feed {
+                        Label(state.name(feed.assistant) + " · " + feed.title, systemImage: "tray.and.arrow.down")
+                            .foregroundStyle(Color.brand).font(.headline)
+                    }
                     if let attachment = job.attachment {
                         Label(attachment, systemImage: "paperclip").foregroundStyle(Color.quiet).lineLimit(1)
                     }

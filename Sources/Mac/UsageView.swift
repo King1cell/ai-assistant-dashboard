@@ -93,9 +93,7 @@ private struct ActivityUsage: View {
 
     var body: some View {
         let auxiliary = state.records.filter { $0.auxiliary != nil }
-        let tasks = state.mainTasks.filter {
-            !$0.assistant.manual && $0.stage != .requested && !($0.stage == .stopped && $0.profile == nil)
-        }
+        let tasks = state.mainTasks.filter(\.countsAsSubmission)
         let rows = extras ? auxiliary : tasks
         VStack(alignment: .leading, spacing: 12) {
             Picker(tr("사용 내역", "Activity"), selection: $extras) {

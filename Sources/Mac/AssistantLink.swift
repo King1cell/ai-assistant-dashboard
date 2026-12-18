@@ -30,7 +30,7 @@ struct AssistantLink: View {
         guard let profile else { return NSWorkspace.shared.open(url) }
         let folder = Bundle.main.bundleURL.deletingLastPathComponent()
         return await Task.detached(priority: .userInitiated) {
-            (try? EgoSession.openMuse(url, profile: profile, folder: folder)) == true
+            (try? EgoSession.open(url, profile: profile, folder: folder)) == true
         }.value
     }
 }

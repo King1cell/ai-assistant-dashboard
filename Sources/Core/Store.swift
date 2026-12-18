@@ -67,6 +67,24 @@ final class Store {
         return found
     }
 
+    func briefing() throws -> Briefing {
+        var value = Briefing()
+        try run("SELECT body FROM settings WHERE id='briefing'") {
+            value = try JSONDecoder().decode(Briefing.self, from: $0)
+        }
+        return value
+    }
+
+    func saveBriefing(_ value: Briefing) throws {
+        try run("INSERT OR REPLACE INTO settings VALUES(?,?)", id: "briefing", data: encoder.encode(value))
+    }
+
+    // Claim each source message before contacting Dots. Deleting a local job never re-arms delivery.
+    func claimNews(_ id: String) throws -> Bool {
+        try run("INSERT OR IGNORE INTO reserved VALUES(?)", id: id)
+        return sqlite3_changes(db) == 1
+    }
+
     func identities() throws -> [String: Identity] {
         var results: [String: Identity] = [:]
         try run("SELECT body FROM settings WHERE id='identities'") {

@@ -152,7 +152,7 @@ struct ProjectSettings: View {
             InfoLine("Codex", state.inspection?.model ?? tr("실행 전 확인", "Check before sending"))
             InfoLine("Gemini", LocalTool.antigravity == nil ? tr("연결 안 됨", "Not connected") :
                      tr("Antigravity", "Antigravity"))
-            InfoLine("Muse · Duet · Dots", tr("직접 전달", "Manual handoff"))
+            InfoLine("Muse · Dots", "Ego Lite")
             HStack {
                 if !state.workspace.includes(state.example.path) && FileManager.default.isReadableFile(atPath: state.example.path) {
                     Button(tr("예시 프로젝트", "Sample project")) { state.connect([state.example]) }

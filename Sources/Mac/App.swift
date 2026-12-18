@@ -39,10 +39,12 @@ import SwiftUI
 struct RootView: View {
     @Bindable var state: Dashboard
     var body: some View {
+        @Bindable var center = state.briefings
         WorkspaceView(state: state)
         .background(Color.surface)
         .sheet(isPresented: $state.composing) { Composer(state: state) }
         .sheet(isPresented: $state.managing) { ProjectSettings(state: state) }
+        .sheet(isPresented: $center.showing) { BriefingPanel(state: state) }
         .alert(tr("확인 필요", "Needs attention"),
                isPresented: Binding(get: { state.notice != nil }, set: { if !$0 { state.notice = nil } })) {
             Button(tr("확인", "OK")) { state.notice = nil }
@@ -55,9 +57,14 @@ struct RootView: View {
             }
             await state.openStorage(at: work.appendingPathComponent("DashboardData"))
             await state.refresh()
+            var nextCheck = Date()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
                 await state.scan()
+                if Date() >= nextCheck && state.canCompose && !state.briefings.running {
+                    nextCheck = Date().addingTimeInterval(900)
+                    Task { await state.briefings.poll(in: state) }
+                }
             }
         }
     }

@@ -56,7 +56,7 @@ struct AgentGrid: View {
                         .accessibilityLabel(state.name(agent)).accessibilityValue(status)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .contextMenu {
-                            if agent.manual && !state.sample {
+                            if agent.personal && !state.sample {
                                 Button(tr("비서 설정", "Assistant settings")) { editing = agent }
                                 if let url = state.identity(agent).destination(for: agent) {
                                     Button(tr("기존 비서 열기", "Open assistant")) {
@@ -125,12 +125,10 @@ struct IdentityEditor: View {
             }
             Text(tr("기존 비서 주소", "Assistant link")).font(.headline)
             TextField(Identity().destination(for: assistant)?.absoluteString ?? "", text: $identity.address)
-            if assistant == .muse {
-                HStack {
-                    Text(tr("에고라이트 프로필", "Ego Lite profile"))
-                    TextField(tr("비우면 기본 브라우저", "Blank for default browser"),
-                              text: Binding(get: { identity.egoProfile ?? "" }, set: { identity.egoProfile = $0 }))
-                }
+            HStack {
+                Text(tr("에고라이트 프로필", "Ego Lite profile"))
+                TextField(assistant == .muse ? tr("프로필 이름 필수", "Profile name required") : tr("기본 프로필", "Default profile"),
+                          text: Binding(get: { identity.egoProfile ?? "" }, set: { identity.egoProfile = $0 }))
             }
             AssistantLink(identity: identity, assistant: assistant)
             Text(tr("내 지침", "My instructions")).font(.headline)

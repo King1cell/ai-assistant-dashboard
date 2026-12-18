@@ -47,6 +47,7 @@ extension Stage {
 
 extension Conversation {
     var title: String {
+        if first.feed != nil { return tr("받은 소식", "Inbox") }
         if let source = first.delegation {
             return source.from.id + tr(" 위임 · ", " handoff · ") + String(source.group.uuidString.prefix(5))
         }
@@ -56,6 +57,7 @@ extension Conversation {
 
 extension Job {
     var title: String {
+        if let feed { return feed.title }
         if auxiliary != nil { return tr("옵시디언 기록", "Obsidian log") }
         if external { return tr("Claude Code 세션", "Claude Code session") + " · " + String((thread ?? "").prefix(6)) }
         return request?.split(separator: "\n").first.map(String.init) ?? assistant.rawValue
@@ -65,7 +67,9 @@ extension Job {
         if let auxiliary { return auxiliary.source.id + tr(" · 부가 호출", " · Auxiliary") }
         if let delegation { return delegation.from.id + tr("에서 위임", " handoff") }
         if external { return tr("터미널에서 시작", "From Terminal") }
-        if assistant.manual { return tr("직접 전달", "Manual handoff") }
+        if let feed { return feed.assistant.id + " → Dots" }
+        if webDelivery != nil { return "Ego Lite" }
+        if assistant.personal { return tr("직접 전달", "Manual handoff") }
         return tr("앱에서 시작", "From dashboard")
     }
 }

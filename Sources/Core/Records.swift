@@ -4,7 +4,8 @@ enum Assistant: String, Codable, CaseIterable, Identifiable {
     case codex = "Codex", claude = "Claude Code", gemini = "Gemini"
     case muse = "Meta Muse", duet = "Claude Duet", dots = "ChatGPT Dots"
     var id: String { rawValue }
-    var manual: Bool { [.muse, .duet, .dots].contains(self) }
+    var browserChat: Bool { self == .muse || self == .dots }
+    var personal: Bool { [.muse, .duet, .dots].contains(self) }
 }
 
 enum Stage: String, Codable {
@@ -52,6 +53,9 @@ struct Job: Identifiable, Codable, Equatable {
     var automatic: Bool?
     var resumed: Bool?
     var sessionUsage: Usage?
+    var webDelivery: WebDelivery?
+    var webFingerprint: String?
+    var feed: Feed?
     var external: Bool { cursor != nil }
     var resumable: Bool { !external && assistant == .codex && (stage.active || stage == .uncertain) }
     var displayedStage: Stage {

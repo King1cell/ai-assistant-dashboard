@@ -86,7 +86,8 @@ struct ChatInput: View {
             ForEach(Assistant.allCases) { agent in
                 let selected = !state.draft.automatic && state.draft.assistant == agent
                 Button { select(agent) } label: {
-                    Label(state.name(agent) + (agent.manual ? tr(" · 직접 전달", " · Manual") :
+                    Label(state.name(agent) + (agent.browserChat ? " · " + (agent == .muse ? "Muse" : "Dots") :
+                                                agent.personal ? tr(" · 직접 전달", " · Manual") :
                                                 agent == .gemini ? " · Antigravity" : ""),
                           systemImage: selected ? "checkmark" : agent.symbol)
                 }
@@ -153,14 +154,27 @@ struct Composer: View {
                     Text(tr("직전 답변이 64KB를 넘어요. 필요한 부분만 복사하세요.", "Copy an excerpt of the previous answer (over 64 KB)."))
                 }
             }
-            if agent.manual && !state.identity(agent).instructions.isEmpty {
+            if agent.personal && !state.identity(agent).instructions.isEmpty {
                 Toggle(tr("이 비서의 지침 포함", "Include this assistant’s instructions"), isOn: $state.includeInstructions)
             }
             ScrollView {
                 Text(state.deliveryText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(14)
             }.frame(height: 132).background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel(tr("보낼 내용", "Message preview"))
-            if agent.manual {
+            if agent.browserChat {
+                if let destination = state.browserDestination, LocalTool.egoBrowser != nil {
+                    InfoLine(agent.id, "Ego Lite · " + (destination.profile ?? tr("기본 프로필", "Default profile")))
+                    Text(tr("연결한 기존 대화로 보내요. 새 프로젝트에서도 같은 비서의 대화가 이어져요.",
+                            "Sends to the linked conversation. The same assistant history is shared across projects."))
+                        .foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(agent == .muse ? tr("에고라이트 설치와 비서 설정의 프로필을 확인하세요.",
+                                              "Check Ego Lite and the profile in Assistant settings.") :
+                            tr("에고라이트 설치와 Dots 개별 대화 주소를 확인하세요.",
+                               "Check Ego Lite and the specific Dots conversation link."))
+                        .foregroundStyle(Color.warning)
+                }
+            } else if agent.personal {
                 Text(tr("복사한 요청을 해당 앱에서 직접 보내세요.", "Copy the request and send it from the assistant’s app."))
                     .foregroundStyle(Color.quiet)
             } else if state.reviewed {
@@ -169,11 +183,11 @@ struct Composer: View {
             if let error = state.draftError { Text(error).foregroundStyle(Color.warning) }
             Divider()
             HStack {
-                Text(agent.manual ? tr("자동 전송 없음", "Manual delivery") :
+                Text(agent == .duet ? tr("자동 전송 없음", "Manual delivery") :
                         tr("1명 · 1회 실행 · 재시도 없음", "1 assistant · 1 run · No retries")).foregroundStyle(Color.quiet)
                 Spacer()
                 Button(tr("닫기", "Close")) { state.composing = false }.keyboardShortcut(.cancelAction)
-                Button(agent.manual ? tr("요청 준비", "Prepare") : tr("맡기기", "Assign")) {
+                Button(agent.browserChat ? tr("보내기", "Send") : agent.personal ? tr("요청 준비", "Prepare") : tr("맡기기", "Assign")) {
                     Task { await state.send() }
                 }.keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)
                     .disabled(!state.canSubmit)

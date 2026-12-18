@@ -87,5 +87,6 @@ import Foundation
         try verifyProjects(at: root)
         try verifyHandoff(at: root)
         try verifyChats(at: root)
+        try verifyPersonalChat(at: root)
     }
 }

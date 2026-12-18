@@ -94,7 +94,7 @@ struct JobDetail: View {
                             if let cached = tokens.cached {
                                 InfoLine(tr("캐시 읽기", "Cache read"), cached.formatted())
                             }
-                        } else if !job.assistant.manual { InfoLine(tr("사용량", "Usage"), tr("확인 불가", "Unavailable")) }
+                        } else if job.countsAsSubmission { InfoLine(tr("사용량", "Usage"), tr("확인 불가", "Unavailable")) }
                         DisclosureGroup(tr("실행 정보", "Run details")) {
                             VStack(spacing: 10) {
                                 if let profile = job.profile { InfoLine(tr("설정", "Settings"), profile) }
@@ -154,9 +154,15 @@ struct JobActions: View {
                 }
             }
         }
-        if job.assistant.manual && job.stage != .finished { handoff.disabled(state.sample) }
+        if [.prepared, .delivered].contains(job.stage) { handoff.disabled(state.sample) }
         if state.active == job.id { controls }
-        if job.stage == .uncertain && job.assistant != .codex {
+        if job.webDelivery == .blocked {
+            Text(tr("전송 보류 · 로그인, 비서 주소와 기존 입력을 확인하세요.", "Not sent. Check sign-in, the chat link and unsent drafts."))
+                .foregroundStyle(Color.warning)
+            AssistantLink(identity: state.identity(job.assistant), assistant: job.assistant)
+        } else if job.stage == .uncertain && job.webDelivery == .unconfirmed {
+            AnswerLookup(state: state, job: job)
+        } else if job.stage == .uncertain && job.assistant != .codex {
             Text(tr("접수 여부를 원래 앱에서 확인하세요. 다시 보내지 않았어요.",
                     "Check the original app for receipt. Nothing was resubmitted."))
         } else if job.stage == .uncertain {
@@ -186,9 +192,9 @@ struct JobActions: View {
         }
         HStack {
             ProgressView().controlSize(.small)
-            Text(job.stage.label)
+            Text(job.webDelivery != nil ? tr("전송·답변 확인 중", "Sending and checking for a reply") : job.stage.label)
             Spacer()
-            if (job.turn != nil || job.assistant != .codex) && job.stage != .stopping {
+            if job.webDelivery == nil && (job.turn != nil || job.assistant != .codex) && job.stage != .stopping {
                 Button(tr("중지", "Stop")) { state.control() }
             }
         }
@@ -250,6 +256,41 @@ struct CopyButton: View {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(2))
             copied = false
+        }
+    }
+}
+
+private struct AnswerLookup: View {
+    let state: Dashboard
+    let job: Job
+    @State private var loading = false
+    @State private var checked = false
+    @State private var answer: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(checked && answer == nil ? tr("일치하는 답변을 특정할 수 없어요.", "No unique answer found.") :
+                    tr("다시 보내지 않고 기존 대화만 확인해요.", "Check the linked chat without resending."))
+                .foregroundStyle(Color.quiet)
+            if loading {
+                ProgressView().controlSize(.small)
+            } else if let answer {
+                Text(answer).textSelection(.enabled)
+                HStack {
+                    Button(tr("취소", "Cancel")) { self.answer = nil; checked = false }
+                    Button(tr("이 답변 연결", "Link this answer")) { state.acceptAnswer(answer, for: job) }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else {
+                Button(tr("기존 답변 찾기", "Find existing answer")) {
+                    loading = true
+                    Task {
+                        answer = await state.lookupAnswer(job)
+                        checked = true
+                        loading = false
+                    }
+                }.disabled(state.active != nil)
+            }
         }
     }
 }

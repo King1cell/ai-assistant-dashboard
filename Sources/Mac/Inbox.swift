@@ -31,6 +31,22 @@ struct Sidebar: View {
                         Button("") { searching = true }.keyboardShortcut("f").hidden()
                     }
                 }
+            if !state.sample {
+                Button { state.briefings.showing = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "tray.full").foregroundStyle(Color.brand)
+                        Text(state.name(.dots) + tr(" 소식", " inbox")).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if state.briefings.running {
+                            ProgressView().controlSize(.mini)
+                        } else if !state.briefings.issues.isEmpty {
+                            Image(systemName: "exclamationmark.circle").foregroundStyle(Color.warning)
+                        } else {
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.quiet)
+                        }
+                    }.frame(height: 28).padding(.horizontal, 10).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(!state.storageReady)
+            }
             if state.screen != .chat {
                 Button { state.navigate(.chat) } label: {
                     Label(tr("대화로 돌아가기", "Back to chat"), systemImage: "arrow.left")
@@ -229,7 +245,10 @@ struct EmptyDetail: View {
         if state.screen == .attention { return tr("승인이 필요하면 여기에 표시돼요.", "Approval requests will appear here.") }
         if state.screen == .assistant(.gemini) { return tr("Antigravity로 Gemini에 작업을 맡기세요.", "Assign a Gemini task via Antigravity.") }
         if observeOnly { return tr("연결한 폴더의 Claude Code 작업을 볼 수 있어요.", "View Claude Code sessions in connected folders.") }
-        if case .assistant(let a) = state.screen, a.manual {
+        if case .assistant(let a) = state.screen, a.browserChat {
+            return tr("새 대화에서 연결한 비서에게 바로 보내세요.", "Start a chat to message your linked assistant.")
+        }
+        if case .assistant(let a) = state.screen, a.personal {
             return tr("요청을 복사해 \(a.id)에 전달하고 결과를 붙여 넣으세요.", "Copy your request to \(a.id), then paste the result here.")
         }
         if state.workspace.folder == nil || state.workspace.folder == state.general {
