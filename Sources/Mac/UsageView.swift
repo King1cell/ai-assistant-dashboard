@@ -87,67 +87,167 @@ struct UsageView: View {
     }
 }
 
-private struct ActivityUsage: View {
-    let state: Dashboard
-    @State private var extras = true
+struct UsageSummary: View {
+    let entries: [UsageLedger.Entry]
 
     var body: some View {
-        let auxiliary = state.records.filter { $0.auxiliary != nil }
-        let tasks = state.mainTasks.filter(\.countsAsSubmission)
-        let rows = extras ? auxiliary : tasks
-        VStack(alignment: .leading, spacing: 12) {
-            Picker(tr("사용 내역", "Activity"), selection: $extras) {
-                Text(tr("작업", "Tasks") + " \(tasks.count)").tag(false)
-                Text(tr("부가 호출", "Auxiliary") + " \(auxiliary.count)").tag(true)
+        let totals = UsageTotals(entries)
+        VStack(alignment: .leading, spacing: 8) {
+            if let sum = totals.usage {
+                InfoLine(tr("입력", "Input"), tokens(sum.input))
+                InfoLine(tr("출력", "Output"), tokens(sum.output))
+                if let cached = sum.cached { InfoLine(tr("캐시 읽기", "Cache read"), tokens(cached)) }
+                if let written = sum.cacheWrite, written > 0 {
+                    InfoLine(tr("캐시 쓰기", "Cache write"), tokens(written))
+                }
+            }
+            if totals.missing > 0 {
+                Text(tr("미보고 \(totals.missing)건", "Unreported · \(totals.missing)")).foregroundStyle(Color.quiet)
+            }
+            if totals.included > 0 {
+                Text(tr("상위 합계에 포함 \(totals.included)건", "Included in parent · \(totals.included)")).foregroundStyle(Color.quiet)
+            }
+            if totals.unresolved > 0 {
+                Text(tr("합산 보류 \(totals.unresolved)건", "Unresolved · \(totals.unresolved)")).foregroundStyle(Color.warning)
+            }
+        }.monospacedDigit()
+    }
+
+    private func tokens(_ value: Int) -> String { value.formatted() + tr(" 토큰", " tokens") }
+}
+
+private struct ActivityUsage: View {
+    let state: Dashboard
+    @State private var category = Category.tasks
+    @State private var project: String?
+    @State private var model: String?
+    @State private var days = 0
+
+    private enum Category: CaseIterable {
+        case tasks, auxiliary, terminal
+        var name: String {
+            switch self {
+            case .tasks: tr("작업", "Tasks")
+            case .auxiliary: tr("부가 호출", "Auxiliary")
+            case .terminal: tr("터미널", "Terminal")
+            }
+        }
+        static func of(_ job: Job) -> Self {
+            job.auxiliary != nil ? .auxiliary : job.external ? .terminal : .tasks
+        }
+    }
+
+    private var cutoff: Date {
+        guard days > 0 else { return .distantPast }
+        let calendar = Calendar.current
+        return calendar.date(byAdding: .day, value: 1 - days, to: calendar.startOfDay(for: Date())) ?? .distantPast
+    }
+
+    var body: some View {
+        let ledger = UsageLedger(state.records)
+        let since = cutoff
+        let filtered = ledger.entries.filter { item in
+            let job = item.job
+            return (project == nil || job.project == project) && job.started >= since &&
+                   (model == nil || job.usageModel == model)
+        }
+        let groups = Dictionary(grouping: filtered) { Category.of($0.job) }
+        let rows = groups[category] ?? []
+        VStack(alignment: .leading, spacing: 14) {
+            filters(ledger.entries)
+            Picker(tr("사용 내역", "Activity"), selection: $category) {
+                ForEach(Category.allCases, id: \.self) { tab in
+                    Text(tab.name + " \(groups[tab]?.count ?? 0)").tag(tab)
+                }
             }.pickerStyle(.segmented).labelsHidden()
             if rows.isEmpty {
-                Text(tr("확인된 내역 없음", "No activity found")).foregroundStyle(Color.quiet)
+                Text(tr("조건에 맞는 기록 없음", "No matching activity")).foregroundStyle(Color.quiet)
             } else {
-                let missing = rows.filter { $0.usage == nil }.count
-                if missing > 0 {
-                    Text(tr("사용량 미확인 \(missing)건", "Usage unknown for \(missing)")).foregroundStyle(Color.quiet)
+                if category == .terminal {
+                    Text(tr("관찰한 세션별 마지막 응답 기준", "Latest response per observed session"))
+                        .foregroundStyle(Color.quiet)
+                } else if category == .auxiliary {
+                    Text(tr("연결한 폴더에서 확인된 기록 호출", "Logging calls observed in connected folders"))
+                        .foregroundStyle(Color.quiet)
                 }
-                if extras {
-                    Text(tr("연결한 폴더에서 확인된 기록만 표시해요. 캐시 수치는 따로 봐 주세요.",
-                            "Only observed folders are included. Cache counts are separate.")).foregroundStyle(Color.quiet)
-                }
-                ForEach(rows) { job in
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
-                            Button(job.title) {
-                                state.showJob(job)
-                            }.buttonStyle(.plain).lineLimit(1).font(.headline)
-                            Spacer()
-                            Text(job.updated, format: .dateTime.month().day().hour().minute())
-                        }
-                        HStack {
-                            Text(job.source)
-                            Text(job.model ?? job.assistant.id).lineLimit(1)
-                            Spacer()
-                            Text(state.projectLabel(job.project)).lineLimit(1)
-                        }.foregroundStyle(Color.quiet)
-                        if let hook = job.auxiliary {
-                            if let parent = state.records.first(where: {
-                                $0.project == job.project && $0.assistant == hook.source && $0.thread?.lowercased() == hook.parent
-                            }) {
-                                Button(tr("원래 작업 · ", "Source · ") + parent.title) {
-                                    state.showJob(parent)
-                                }.lineLimit(1)
-                            }
-                            if hook.count > 0 { Text(tr("응답 \(hook.count)건", "\(hook.count) replies")) }
-                        }
-                        if let usage = job.usage {
-                            HStack {
-                                Text(job.external && job.auxiliary == nil ? tr("마지막 응답", "Last reply") : tr("토큰", "Tokens"))
-                                Text(tr("입력 ", "In ") + usage.input.formatted())
-                                Text(tr("출력 ", "Out ") + usage.output.formatted())
-                                if let n = usage.cached { Text(tr("캐시 읽기 ", "Cache read ") + n.formatted()) }
-                                if let n = usage.cacheWrite { Text(tr("쓰기 ", "Written ") + n.formatted()) }
-                            }.monospacedDigit().font(.callout)
-                        } else { Text(tr("사용량 미확인", "Usage unknown")).foregroundStyle(Color.quiet) }
-                    }.padding(14).background(Color.brand.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+                UsageSummary(entries: rows)
+                    .padding(14).background(Color.raised, in: RoundedRectangle(cornerRadius: 10))
+                LazyVStack(spacing: 10) {
+                    ForEach(rows) { item in row(item) }
                 }
             }
         }
     }
+
+    private func filters(_ entries: [UsageLedger.Entry]) -> some View {
+        let models = Set(entries.map { $0.job.usageModel }).sorted()
+        return HStack(spacing: 12) {
+            Picker(tr("프로젝트", "Project"), selection: $project) {
+                Text(tr("모든 프로젝트", "All projects")).tag(String?.none)
+                ForEach(state.workspace.projects) { item in
+                    Text(state.projectLabel(item.path)).tag(Optional(item.path))
+                }
+            }
+            Picker(tr("기간", "Period"), selection: $days) {
+                Text(tr("전체 기간", "All time")).tag(0)
+                Text(tr("오늘", "Today")).tag(1)
+                Text(tr("최근 7일", "Last 7 days")).tag(7)
+                Text(tr("최근 30일", "Last 30 days")).tag(30)
+            }
+            Picker(tr("모델", "Model"), selection: $model) {
+                Text(tr("모든 모델", "All models")).tag(String?.none)
+                ForEach(models, id: \.self) { name in Text(name).tag(Optional(name)) }
+            }
+        }.labelsHidden()
+        .onChange(of: models) { _, names in
+            if let model, !names.contains(model) { self.model = nil }
+        }
+        .onChange(of: state.workspace.projects) { _, projects in
+            if let project, !projects.contains(where: { $0.path == project }) { self.project = nil }
+        }
+    }
+
+    private func row(_ item: UsageLedger.Entry) -> some View {
+        let job = item.job
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Button(job.title) { state.showJob(job) }.buttonStyle(.plain).lineLimit(1).font(.headline)
+                Spacer()
+                Text(job.updated, format: .dateTime.month().day().hour().minute())
+            }
+            HStack {
+                Text(job.source)
+                Text(job.usageModel).lineLimit(1)
+                Spacer()
+                Text(state.projectLabel(job.project)).lineLimit(1)
+            }.foregroundStyle(Color.quiet)
+            if let hook = job.auxiliary {
+                if let parent = state.records.first(where: {
+                    $0.project == job.project && $0.assistant == hook.source && $0.thread?.lowercased() == hook.parent
+                }) {
+                    Button(tr("원래 작업 · ", "Source · ") + parent.title) { state.showJob(parent) }.lineLimit(1)
+                }
+                if hook.count > 0 { Text(tr("응답 \(hook.count)건", "\(hook.count) replies")) }
+            }
+            if item.status == .included { Text(tr("상위 합계에 포함", "Included in parent")).foregroundStyle(Color.quiet) }
+            if item.status == .unresolved {
+                Text(job.sessionUsage == nil ? tr("포함 범위 미확정", "Coverage unknown") :
+                     tr("세션 누적값만 확인됨", "Session total only")).foregroundStyle(Color.warning)
+            }
+            if let usage = job.usage {
+                HStack {
+                    Text(tr("입력 ", "In ") + usage.input.formatted())
+                    Text(tr("출력 ", "Out ") + usage.output.formatted())
+                    if let n = usage.cached { Text(tr("캐시 읽기 ", "Cache read ") + n.formatted()) }
+                    if let n = usage.cacheWrite { Text(tr("쓰기 ", "Written ") + n.formatted()) }
+                }.monospacedDigit().font(.callout)
+            } else if item.status == .missing {
+                Text(tr("사용량 미확인", "Usage unknown")).foregroundStyle(Color.quiet)
+            }
+        }.padding(14).background(Color.brand.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+private extension Job {
+    var usageModel: String { model ?? assistant.id + tr(" · 모델 미보고", " · Model unknown") }
 }

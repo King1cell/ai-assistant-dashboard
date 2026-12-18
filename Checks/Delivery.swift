@@ -3,13 +3,20 @@ import Foundation
 // Scripted provider boundary. No subprocess, network, account or user settings.
 @MainActor private final class DroppedConnection: CodexTransport {
     let folder: URL
+    let thread = UUID().uuidString
     var model = "example"
     var requests = [String]()
     init(_ folder: URL) { self.folder = folder }
     func initialize() async throws {}
     func close() {}
-    func write(_ frame: Object) throws { throw DashboardError.noReply }
-    func event() async throws -> Object { throw DashboardError.noReply }
+    func setTimeout(_ seconds: Int) {}
+    var events = [Object]()
+    var replies = [Object]()
+    func write(_ frame: Object) throws { replies.append(frame) }
+    func event() async throws -> Object {
+        guard !events.isEmpty else { throw DashboardError.noReply }
+        return events.removeFirst()
+    }
 
     func request(_ method: String, _ params: Object) async throws -> Object {
         requests.append(method)
@@ -19,14 +26,16 @@ import Foundation
         case "config/read": return ["config": ["model": model]]
         case "thread/start", "thread/resume":
             let turns = method == "thread/start" ? [] : [["id": "example-turn"]]
-            return ["thread": ["id": "example-thread", "cwd": folder.path, "turns": turns], "model": model, "reasoningEffort": "high",
+            return ["thread": ["id": thread, "cwd": folder.path, "turns": turns], "model": model, "reasoningEffort": "high",
                     "cwd": folder.path, "modelProvider": "openai", "approvalPolicy": "on-request",
                     "sandbox": ["type": "readOnly"]]
-        case "turn/start": throw DashboardError.noReply
+        case "turn/start":
+            guard !events.isEmpty else { throw DashboardError.noReply }
+            return ["turn": ["id": "example-turn"]]
         case "thread/read":
             let item: Object = ["type": "agentMessage", "text": "Agenda"]
             let turn: Object = ["id": "example-turn", "status": "completed", "items": [item]]
-            return ["thread": ["id": "example-thread", "cwd": folder.path, "turns": [turn]]]
+            return ["thread": ["id": thread, "cwd": folder.path, "turns": [turn]]]
         default: throw DemoChecks.Failure.unmet(method)
         }
     }
@@ -84,5 +93,41 @@ extension DemoChecks {
                     endpoint.requests.filter { $0 == "turn/start" }.count == 2 &&
                     unknown.result == nil && unknown.turn == nil,
                     "R19 a lost follow-up receipt cannot match the preceding reply")
+        try await verifyStop(project: project)
+    }
+
+    @MainActor private static func verifyStop(project: URL) async throws {
+        let provider = DroppedConnection(project)
+        let client = Codex(folder: project, rpc: provider)
+        let proposal = Job(project: project.path, assistant: .codex, stage: .sending, request: "Review")
+        guard let profile = try await client.prepare().profile else { throw Failure.unmet("R07 missing profile") }
+        let action: Object = ["threadId": provider.thread, "turnId": "example-turn", "command": "example"]
+        let interrupted: Object = ["threadId": provider.thread, "turn": ["id": "example-turn", "status": "interrupted"]]
+        provider.events = [
+            ["method": "item/commandExecution/requestApproval", "id": 1, "params": action],
+            ["method": "turn/completed", "params": interrupted]
+        ]
+        var record = proposal
+        try await client.submit(proposal, text: "Review", expected: profile) { job, permission in
+            record = job
+            if permission != nil {
+                try require(job.stage == .approval && provider.replies.isEmpty, "R07 wait for tool approval")
+                try client.respond(allow: false)
+                try client.stop()
+            }
+        }
+        try require(provider.replies.count == 2 &&
+                    provider.replies[0].object("result").text("decision") == "decline" &&
+                    provider.replies[1].text("method") == "turn/interrupt" &&
+                    record.stage == .stopped && provider.requests.filter { $0 == "turn/start" }.count == 1,
+                    "R07 decline and confirmed stop without retry")
+        var pending = record
+        pending.stage = .stopping
+        pending.lostContact()
+        try require(pending.stage == .stopUnconfirmed && !pending.canContinue,
+                    "R07 no stop confirmation after connection loss")
+        let chat = Conversation(id: record.chatID, project: record.project, turns: [record])
+        try require(chat.previousSession(for: .codex)?.thread == record.thread && record.result == nil,
+                    "R07 interrupted session can resume without reusing an answer")
     }
 }

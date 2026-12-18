@@ -11,6 +11,7 @@ extension Stage {
         case .sending: tr("보내는 중", "Sending")
         case .running: tr("진행 중", "In progress")
         case .approval: tr("승인 대기", "Needs approval")
+        case .stopUnconfirmed: tr("중지 미확인", "Stop unconfirmed")
         case .stopping: tr("중지 요청 중", "Stopping")
         case .stopped: tr("중지됨", "Stopped")
         case .finished: tr("완료", "Done")
@@ -25,7 +26,7 @@ extension Stage {
     var symbol: String {
         switch self {
         case .finished: "checkmark.circle.fill"
-        case .failed, .uncertain: "exclamationmark.circle"
+        case .failed, .stopUnconfirmed, .uncertain: "exclamationmark.circle"
         case .unknown: "questionmark.circle"
         case .approval, .requested: "hand.raised"
         case .stopped, .stopping: "stop.circle"
@@ -37,7 +38,7 @@ extension Stage {
     var tint: Color {
         switch self {
         case .finished: .quiet
-        case .failed, .uncertain, .approval, .prepared, .requested: .warning
+        case .failed, .stopUnconfirmed, .uncertain, .approval, .prepared, .requested: .warning
         case .running, .sending, .delivered: .brand
         default: .secondary
         }

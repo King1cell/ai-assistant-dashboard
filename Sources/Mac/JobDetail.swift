@@ -95,6 +95,12 @@ struct JobDetail: View {
                             if let cached = tokens.cached {
                                 InfoLine(tr("캐시 읽기", "Cache read"), cached.formatted())
                             }
+                        } else if let session = job.sessionUsage {
+                            InfoLine(tr("세션 누적 입력 · 출력", "Session input · output"),
+                                     "\(session.input.formatted()) · \(session.output.formatted())")
+                            Text(tr("이전 누적값을 대조할 수 없어 이번 작업은 합계에서 제외했어요.",
+                                    "No reliable baseline. This turn is excluded from the total."))
+                                .foregroundStyle(Color.quiet)
                         } else if job.countsAsSubmission { InfoLine(tr("사용량", "Usage"), tr("확인 불가", "Unavailable")) }
                         DisclosureGroup(tr("실행 정보", "Run details")) {
                             VStack(spacing: 10) {
@@ -161,12 +167,15 @@ struct JobActions: View {
             Text(tr("전송 보류 · 로그인, 비서 주소와 기존 입력을 확인하세요.", "Not sent. Check sign-in, the chat link and unsent drafts."))
                 .foregroundStyle(Color.warning)
             AssistantLink(identity: state.identity(job.assistant), assistant: job.assistant)
-        } else if job.stage == .uncertain && job.webDelivery == .unconfirmed {
-            AnswerLookup(state: state, job: job)
+        } else if job.needsCommandReceipt || (job.stage == .uncertain && job.webDelivery == .unconfirmed) {
+            AnswerLookup(state: state, job: job).id(job.id)
+        } else if job.stage == .stopped && job.canContinue {
+            Text(tr("같은 비서를 선택하고 ‘이어서’로 다음 메시지를 보낼 수 있어요.",
+                    "Choose this assistant and Resume to send a follow-up.")).foregroundStyle(Color.quiet)
         } else if job.stage == .uncertain && job.assistant != .codex {
             Text(tr("접수 여부를 원래 앱에서 확인하세요. 다시 보내지 않았어요.",
                     "Check the original app for receipt. Nothing was resubmitted."))
-        } else if job.stage == .uncertain {
+        } else if job.stage == .uncertain || job.stage == .stopUnconfirmed {
             VStack(alignment: .leading, spacing: 12) {
                 Text(tr("연결이 끊겼어요. 기존 요청만 다시 확인해요.",
                         "Connection lost. Check the original request without resending."))
@@ -184,7 +193,10 @@ struct JobActions: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(tr("이번 작업을 허용할까요?", "Allow this action?")).font(.headline)
                 if let reason = permission.reason { Text(reason) }
-                Text(permission.action).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                ScrollView {
+                    Text(permission.action).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 220)
                 HStack {
                     Button(tr("거절", "Decline")) { state.control(approve: false) }
                     Button(tr("이번만 허용", "Allow once")) { state.control(approve: true) }.buttonStyle(.borderedProminent)
@@ -270,6 +282,10 @@ private struct AnswerLookup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if job.stage == .stopUnconfirmed {
+                Text(tr("중지 응답을 받지 못했어요. 작업이 계속될 수 있어요.",
+                        "No stop confirmation. The task may still be running.")).foregroundStyle(Color.warning)
+            }
             Text(checked && answer == nil ? tr("일치하는 답변을 특정할 수 없어요.", "No unique answer found.") :
                     tr("다시 보내지 않고 기존 대화만 확인해요.", "Check the linked chat without resending."))
                 .foregroundStyle(Color.quiet)

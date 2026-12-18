@@ -64,119 +64,213 @@ struct CommandReview: Equatable {
     }
 }
 
-// Both providers receive one message through stdin. Responses never enter shell arguments.
+// Keep stdin open for the duration of one approved turn. A closed pipe is never a stop receipt.
 @MainActor final class CommandAgent {
-    private var current: Process?
+    private var channel: RPC?
+    private var interrupt: Object?
     private var stopping = false
+    private var pending: [(permission: Permission, allow: Object, deny: Object)] = []
+    var permission: Permission? { pending.first?.permission }
 
-    func stop() {
-        guard let current, current.isRunning else { return }
+    func respond(allow: Bool) throws {
+        guard !stopping, let channel, let first = pending.first else { throw DashboardError.noReply }
+        try channel.write(allow ? first.allow : first.deny)
+        pending.removeFirst()
+    }
+
+    func stop() throws {
+        guard let channel, let interrupt, !stopping else { throw DashboardError.noReply }
+        try channel.write(interrupt)
         stopping = true
-        current.terminate()
+        pending.removeAll()
+        channel.setTimeout(15)
     }
 
     func submit(_ draft: Job, text: String, expected: CommandReview,
                 resuming prior: Job? = nil, save: (Job) throws -> Void) async throws {
         let folder = URL(fileURLWithPath: draft.project)
         let check = try await Task.detached { try CommandReview.inspect(draft.assistant, at: folder) }.value
-        guard current == nil, expected == check else { throw DashboardError.changed }
-
+        guard channel == nil, expected == check, draft.stage == .sending else { throw DashboardError.changed }
         var job = draft
-        guard check.assistant == draft.assistant else { throw DashboardError.changed }
         if let prior {
             guard prior.project == draft.project, prior.chatID == draft.chatID, prior.assistant == draft.assistant,
-                  !prior.external, prior.stage == .finished, let id = prior.thread, UUID(uuidString: id) != nil
+                  prior.canContinue, let id = prior.thread, UUID(uuidString: id) != nil
             else { throw DashboardError.blocked }
             job.resumed = true
         }
-        let claude = job.assistant == .claude
-        let payload: Data
-        let args: [String]
-        if claude {
-            let session = prior?.thread?.lowercased() ?? UUID().uuidString.lowercased()
-            job.thread = session
-            args = ["-p", "--output-format", "json", prior == nil ? "--session-id" : "--resume", session, "--permission-prompts", "none"]
-            payload = Data(text.utf8)
-        } else {
-            args = ["--input-format", "stream-json", "--output-format", "stream-json", "--model", check.model]
-                + (prior?.thread.map { ["--conversation", $0] } ?? [])
-            payload = try JSONSerialization.data(withJSONObject: ["event": "user", "message": ["content": text]]) + Data([10])
-        }
+        let claude = check.assistant == .claude
         job.profile = [claude ? "Claude Code" : "Antigravity", check.model, check.effort]
             .filter { !$0.isEmpty }.joined(separator: " · ")
-        let process = LocalTool.process(check.executable, args, folder: folder)
-        let input = Pipe(), output = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        try save(job)
-        current = process
-        defer {
-            if process.isRunning { process.terminate() }
-            current = nil
-        }
-        try process.run()
-        let reader = Task.detached(priority: .utility) { () throws -> Data in
-            var data = Data()
-            while let block = try output.fileHandleForReading.read(upToCount: 65536), !block.isEmpty {
-                guard data.count + block.count <= 32 * 1024 * 1024 else {
-                    if process.isRunning { process.terminate() }
-                    throw DashboardError.noReply
+        job.messageDigest = Data(SHA256.hash(data: Data(text.utf8)))
+        let session = prior?.thread?.lowercased() ?? UUID().uuidString.lowercased()
+        let args = claude ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
+                             "--verbose", "--permission-prompt-tool", "stdio",
+                             prior == nil ? "--session-id" : "--resume", session] : ["acp", "--stdio"]
+        let rpc = try RPC(process: LocalTool.process(check.executable, args, folder: folder))
+        channel = rpc
+        defer { rpc.close(); pending.removeAll() }
+        let prompt: Object
+        if claude {
+            job.thread = session
+            job.turn = job.id.lowercased()
+            prompt = ["type": "user", "uuid": job.id.lowercased(), "session_id": session,
+                      "parent_tool_use_id": NSNull(), "message": ["role": "user", "content": text]]
+            interrupt = ["type": "control_request", "request_id": job.id, "request": ["subtype": "interrupt"]]
+        } else {
+            var ordinal = 1
+            var lastMessage: String?
+            let id = try await Antigravity.open(rpc, folder: folder, existing: prior?.thread, expected: check) {
+                if $0.text("sessionUpdate") == "user_message_chunk" {
+                    ordinal += 1
+                    lastMessage = $0.object("content").text("text")
                 }
-                data.append(block)
             }
-            process.waitUntilExit()
-            return data
+            if let prior, let number = prior.promptOrdinal {
+                guard ordinal == number + 1, let lastMessage, prior.matchesMessage(lastMessage) else {
+                    throw DashboardError.changed
+                }
+            }
+            job.promptOrdinal = ordinal
+            job.thread = id
+            job.model = check.model
+            prompt = ["jsonrpc": "2.0", "method": "session/prompt", "id": 3,
+                      "params": ["sessionId": id, "prompt": [["type": "text", "text": text]]]]
+            interrupt = ["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": id]]
         }
-        let writer = Task.detached {
-            defer { try? input.fileHandleForWriting.close() }
-            try input.fileHandleForWriting.write(contentsOf: payload)
-        }
+        try save(job)
+        try rpc.write(prompt)
         job.stage = .running
-        job.updated = Date()
         try save(job)
-        try await writer.value
-        let data = try await reader.value
+        if claude {
+            try await readClaude(rpc, job: &job, save: save)
+        } else {
+            try await readGemini(rpc, job: &job, save: save)
+        }
+        pending.removeAll()
+        if stopping { job.stopRequested = true }
         job.updated = Date()
-        if stopping && process.terminationReason == .uncaughtSignal {
-            job.stage = .stopped
-        } else if claude, let response = try? JSONSerialization.jsonObject(with: data) as? Object,
-                  response.text("session_id")?.lowercased() == job.thread {
-            let models = response.object("modelUsage").keys.sorted()
-            if !models.isEmpty { job.model = models.joined(separator: ", ") }
-            Self.setUsage(&job, response.object("usage"))
-            job.result = response.text("result")
-            job.stage = response["is_error"] as? Bool == false && process.terminationStatus == 0 &&
-                job.result?.isEmpty == false ? .finished : .failed
-        } else if !claude {
-            job.stage = .uncertain
-            for line in data.split(separator: 10) {
-                guard let frame = try? JSONSerialization.jsonObject(with: line) as? Object else { continue }
-                if frame.text("event") == "init" {
-                    job.model = frame.object("init").text("model")
-                    job.thread = frame.text("conversation_id")
-                }
-                guard frame.text("event") == "result" else { continue }
-                let result = frame.object("result")
-                job.model = result.text("model") ?? job.model
-                job.thread = result.text("conversation_id") ?? job.thread
-                job.result = result.text("response")
-                Self.setUsage(&job, result.object("usage"))
-                job.stage = result.text("status") == "SUCCESS" && job.result?.isEmpty == false ? .finished : .failed
-            }
-            if let prior, job.thread != prior.thread {
-                job.stage = .uncertain
-                job.result = nil
-            }
-        } else { job.stage = .uncertain }
         try save(job)
     }
 
-    private static func setUsage(_ job: inout Job, _ data: Object) {
-        if let input = data["input_tokens"] as? Int, let output = data["output_tokens"] as? Int {
-            job.usage = Usage(input: input, output: output,
-                              cached: data["cache_read_input_tokens"] as? Int ?? data["cache_read_tokens"] as? Int,
-                              cacheWrite: data["cache_creation_input_tokens"] as? Int,
-                              thinking: data["thinking_tokens"] as? Int)
+    private func readClaude(_ rpc: RPC, job: inout Job, save: (Job) throws -> Void) async throws {
+        var cancelled = false
+        while true {
+            let frame = try await rpc.event()
+            if frame.text("type") == "control_response" {
+                let receipt = frame.object("response")
+                if stopping, receipt.text("request_id") == job.id, receipt.text("subtype") == "success" {
+                    cancelled = true
+                }
+                continue
+            }
+            if frame.text("type") == "control_cancel_request", let key = frame.text("request_id") {
+                pending.removeAll { $0.permission.id as? String == key }
+                if !stopping {
+                    job.stage = pending.isEmpty ? .running : .approval
+                    try save(job)
+                }
+                continue
+            }
+            if frame.text("type") == "control_request", let key = frame.text("request_id") {
+                let request = frame.object("request")
+                let input = request.object("input")
+                func reply(_ response: Object) -> Object {
+                    ["type": "control_response", "response": ["subtype": "success", "request_id": key, "response": response]]
+                }
+                let deny = reply(["behavior": "deny", "message": "Not approved"])
+                guard !stopping, request.text("subtype") == "can_use_tool", let name = request.text("tool_name"),
+                      let action = Self.describe(name, input) else { try rpc.write(deny); continue }
+                pending.append((Permission(id: key, action: action, reason: nil),
+                                reply(["behavior": "allow", "updatedInput": input]), deny))
+                job.stage = .approval
+                try save(job)
+                continue
+            }
+            guard frame.text("session_id")?.lowercased() == job.thread else { continue }
+            if frame.text("type") == "system", frame.text("subtype") == "init" {
+                job.model = frame.text("model")
+                if !stopping { try save(job) }
+            }
+            guard frame.text("type") == "result" else { continue }
+            if let message = frame.text("user_message_uuid"), message.lowercased() != job.turn {
+                throw DashboardError.noReply
+            }
+            let models = frame.object("modelUsage").keys.sorted()
+            if !models.isEmpty { job.model = models.joined(separator: ", ") }
+            job.usage = Usage(command: frame.object("usage"))
+            if stopping && cancelled && frame["is_error"] as? Bool == true {
+                job.stopRequested = true
+                let saved = job
+                let receipt = await Task.detached { try? ClaudeHistory().receipt(saved) }.value
+                if let receipt { job = receipt } else { job.stage = .stopUnconfirmed }
+            } else if frame["is_error"] as? Bool == false, let value = frame.text("result"), !value.isEmpty {
+                job.result = value
+                job.stage = .finished
+            } else { job.stage = stopping ? .stopUnconfirmed : .failed }
+            return
         }
+    }
+
+    private func readGemini(_ rpc: RPC, job: inout Job, save: (Job) throws -> Void) async throws {
+        var answer = ""
+        while true {
+            let frame = try await rpc.event()
+            let params = frame.object("params")
+            if let method = frame.text("method") {
+                guard params.text("sessionId") == job.thread else { continue }
+                if method == "session/request_permission", let key = frame["id"] {
+                    func reply(_ option: String?) -> Object {
+                        let outcome = option.map { ["outcome": "selected", "optionId": $0] } ?? ["outcome": "cancelled"]
+                        return ["jsonrpc": "2.0", "id": key, "result": ["outcome": outcome]]
+                    }
+                    let tool = params.object("toolCall")
+                    let options = params.objects("options")
+                    let deny = reply(options.first { $0.text("kind") == "reject_once" }?.text("optionId"))
+                    guard !stopping, let title = tool.text("title"),
+                          let action = Self.describe(title, tool.object("rawInput")),
+                          let once = options.first(where: { $0.text("kind") == "allow_once" })?.text("optionId")
+                    else { try rpc.write(deny); continue }
+                    pending.append((Permission(id: key, action: action, reason: nil), reply(once), deny))
+                    job.stage = .approval
+                    try save(job)
+                }
+                let update = params.object("update")
+                if update.text("sessionUpdate") == "agent_message_chunk" {
+                    answer += update.object("content").text("text") ?? ""
+                    guard answer.utf8.count <= 32 * 1024 * 1024 else { throw DashboardError.noReply }
+                }
+                continue
+            }
+            guard frame["id"] as? Int == 3 else { continue }
+            guard let result = frame["result"] as? Object else { throw DashboardError.noReply }
+            job.usage = Usage(command: result.object("usage")) ??
+                Usage(command: result.object("_meta").object("antigravity").object("turnUsage"))
+            switch result.text("stopReason") {
+            case "cancelled": job.stage = .stopped
+            case "end_turn" where !answer.isEmpty:
+                job.stage = .finished
+                job.result = answer
+            default: job.stage = stopping ? .stopUnconfirmed : .failed
+            }
+            return
+        }
+    }
+
+    private static func describe(_ title: String, _ input: Object) -> String? {
+        guard !title.isEmpty, !input.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: input, options: [.prettyPrinted, .sortedKeys]),
+              data.count <= 65536, let detail = String(data: data, encoding: .utf8) else { return nil }
+        return title + "\n" + detail
+    }
+}
+
+extension Usage {
+    init?(command data: Object) {
+        guard let input = (data["input_tokens"] ?? data["inputTokens"]) as? Int,
+              let output = (data["output_tokens"] ?? data["outputTokens"]) as? Int, input >= 0, output >= 0 else { return nil }
+        self.init(input: input, output: output,
+                  cached: (data["cache_read_input_tokens"] ?? data["cache_read_tokens"] ?? data["cachedReadTokens"]) as? Int,
+                  cacheWrite: (data["cache_creation_input_tokens"] ?? data["cachedWriteTokens"]) as? Int,
+                  thinking: (data["thinking_tokens"] ?? data["thoughtTokens"]) as? Int)
     }
 }

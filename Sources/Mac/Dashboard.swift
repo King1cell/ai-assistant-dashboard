@@ -154,8 +154,7 @@ enum Screen: Equatable {
             try purge()
             try db.transaction {
                 for var job in try db.jobs() where !job.external && job.stage.active {
-                    job.stage = .uncertain
-                    if job.webDelivery != nil { job.webDelivery = .unconfirmed }
+                    job.lostContact()
                     try db.save(job)
                 }
             }
@@ -410,7 +409,8 @@ enum Screen: Equatable {
         for job in records where job.resumable && job.id != active && readable(job.project) {
             guard let client = try? Codex(folder: URL(fileURLWithPath: job.project)) else { continue }
             defer { client.close() }
-            if let restored = try? await client.recover(job), restored != job, workspace.includes(job.project) {
+            if let restored = try? await client.recover(job), restored != job, workspace.includes(job.project),
+               records.contains(job) {
                 do { try store.save(restored); try load() } catch { storageError() }
             }
         }
@@ -687,7 +687,7 @@ enum Screen: Equatable {
             if let expected = commandReview {
                 let client = CommandAgent()
                 command = client
-                try await client.submit(job, text: message, expected: expected, resuming: previous) { try record($0, nil) }
+                try await client.submit(job, text: message, expected: expected, resuming: previous) { try record($0, client.permission) }
             } else if let profile = inspection?.profile, let client = prepared {
                 prepared = nil
                 live = client
@@ -695,7 +695,7 @@ enum Screen: Equatable {
             }
         } catch {
             if var saved = records.first(where: { $0.id == job.id && $0.stage.active }) {
-                saved.stage = .uncertain
+                saved.lostContact()
                 update(saved)
             } else {
                 draftError = tr("전송 보류 · 연결과 설정을 다시 확인해 주세요.", "On hold. Check the connection and settings.")
@@ -724,6 +724,14 @@ enum Screen: Equatable {
     }
 
     func lookupAnswer(_ job: Job) async -> String? {
+        guard records.contains(job), workspace.includes(job.project), readable(job.project), job.id != active else { return nil }
+        if job.needsCommandReceipt {
+            if job.assistant == .gemini { return try? await Antigravity.preview(job) }
+            guard let receipt = await Task.detached(operation: { try? ClaudeHistory().receipt(job) }).value,
+                  records.contains(job) else { return nil }
+            if receipt.stage == .stopped { update(receipt); return nil }
+            return receipt.result
+        }
         guard job.webDelivery == .unconfirmed, job.stage == .uncertain,
               let destination = WebDestination(job.assistant, identity: identity(job.assistant)),
               let request = job.request else { return nil }
@@ -734,10 +742,16 @@ enum Screen: Equatable {
     }
 
     func acceptAnswer(_ answer: String, for job: Job) {
-        guard !answer.isEmpty, job.stage == .uncertain, job.webDelivery == .unconfirmed,
-              records.contains(job) else { return }
+        guard !answer.isEmpty, records.contains(job), workspace.includes(job.project), job.id != active else { return }
         var confirmed = job
-        confirmed.applyWebReceipt(WebReceipt(status: .received, answer: answer))
+        if job.needsCommandReceipt {
+            confirmed.stage = .finished
+            confirmed.result = answer
+            confirmed.updated = Date()
+        } else {
+            guard job.stage == .uncertain, job.webDelivery == .unconfirmed else { return }
+            confirmed.applyWebReceipt(WebReceipt(status: .received, answer: answer))
+        }
         update(confirmed)
     }
 
@@ -793,22 +807,18 @@ enum Screen: Equatable {
 
     func control(approve: Bool? = nil) {
         guard var job = records.first(where: { $0.id == active }) else { return }
-        if let command, approve == nil {
-            command.stop()
-            job.stage = .stopping
-            update(job)
-            return
-        }
-        guard let live else { return }
+        guard job.stage.active, job.stage != .stopping, command != nil || live != nil else { return }
         do {
             if let approve {
-                try live.respond(allow: approve)
-                job.stage = live.permission == nil ? .running : .approval
+                if let command { try command.respond(allow: approve) }
+                else { try live?.respond(allow: approve) }
             } else {
-                try live.stop()
-                job.stage = .stopping
+                if let command { try command.stop() }
+                else { try live?.stop() }
+                job.stopRequested = true
             }
-            permission = live.permission
+            permission = command?.permission ?? live?.permission
+            job.stage = approve == nil ? .stopping : permission == nil ? .running : .approval
             update(job)
         } catch { notice = tr("응답을 확인할 수 없어요.", "No confirmation received.") }
     }

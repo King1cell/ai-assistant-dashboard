@@ -57,15 +57,31 @@ struct Limit: Identifiable, Equatable {
     var resets: Date?
     var id: String { "\(assistant.id)-\(minutes)" }
 
+    // A quota window can appear in both the default and model-group responses.
+    // Conflicting reports cannot establish an available balance. Keep an explicit exhaustion signal.
+    static func distinct(_ limits: [Limit]) -> [Limit] {
+        let windows = Dictionary(grouping: limits, by: \.id)
+        return windows.values.compactMap { group in
+            if let empty = group.first(where: { $0.remaining == 0 && ($0.resets ?? .distantFuture) > Date() }) {
+                return empty
+            }
+            guard let first = group.first, group.allSatisfy({ $0 == first }) else { return nil }
+            return first
+        }.sorted { $0.minutes < $1.minutes }
+    }
+
     static func codex(_ data: Object) -> [Limit] {
-        let limits = data.object("rateLimits")
-        return ["primary", "secondary"].compactMap { key in
-            let window = limits.object(key)
+        let primary = data.object("rateLimits")
+        let shared = data.object("rateLimitsByLimitId").object(primary.text("limitId") ?? "codex")
+        let windows = [primary, shared].flatMap { limits in
+            ["primary", "secondary"].map { limits.object($0) }
+        }
+        return distinct(windows.compactMap { window in
             guard let used = window["usedPercent"] as? Int, (0...100).contains(used),
                   let minutes = window["windowDurationMins"] as? Int else { return nil }
             return Limit(assistant: .codex, minutes: minutes, remaining: 100 - used,
                          resets: (window["resetsAt"] as? Double).map(Date.init(timeIntervalSince1970:)))
-        }
+        })
     }
 
     static func gemini(folder: URL) throws -> [Limit] {
@@ -82,13 +98,13 @@ struct Limit: Identifiable, Equatable {
               result.object("command").text("name") == "usage", result["num_turns"] as? Int == 0,
               let group = result.object("command").object("data").objects("groups")
                 .first(where: { $0.text("name") == "Gemini Models" }) else { throw DashboardError.connection }
-        return group.objects("buckets").compactMap { bucket in
+        return distinct(group.objects("buckets").compactMap { bucket in
             guard let fraction = bucket["remaining_fraction"] as? Double, (0...1).contains(fraction),
                   let id = bucket.text("id") else { return nil }
             let minutes = id.contains("weekly") ? 10080 : id.contains("5h") || bucket.text("name") == "Five Hour Limit Remaining" ? 300 : 0
             guard minutes > 0 else { return nil }
             return Limit(assistant: .gemini, minutes: minutes, remaining: Int((fraction * 100).rounded()),
                          resets: bucket.text("reset_time").flatMap { ISO8601DateFormatter().date(from: $0) })
-        }
+        })
     }
 }

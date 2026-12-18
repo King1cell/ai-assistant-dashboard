@@ -100,12 +100,12 @@ struct ChatInspector: View {
             if tasks.isEmpty {
                 Text(tr("보고된 사용량 없음", "No usage reported")).foregroundStyle(Color.quiet)
             } else {
-                UsageSummary(jobs: tasks)
+                UsageSummary(entries: UsageLedger(tasks).entries)
             }
             if !auxiliary.isEmpty {
                 DisclosureGroup(tr("부가 호출 \(auxiliary.count)건", "Auxiliary runs · \(auxiliary.count)")) {
                     VStack(alignment: .leading, spacing: 10) {
-                        UsageSummary(jobs: auxiliary)
+                        UsageSummary(entries: UsageLedger(auxiliary).entries)
                         ForEach(auxiliary) { job in
                             Button { state.showJob(job) } label: {
                                 Label(job.title, systemImage: "arrow.up.right").lineLimit(1)
@@ -150,32 +150,5 @@ struct ChatInspector: View {
                 }
             }
         }
-    }
-}
-
-private struct UsageSummary: View {
-    let jobs: [Job]
-    var body: some View {
-        let reported = jobs.compactMap(\.usage)
-        VStack(alignment: .leading, spacing: 8) {
-            if !reported.isEmpty {
-                InfoLine(tr("입력", "Input"), tokens(reported.map(\.input)))
-                InfoLine(tr("출력", "Output"), tokens(reported.map(\.output)))
-                if reported.allSatisfy({ $0.cached != nil }) {
-                    InfoLine(tr("캐시 읽기", "Cache read"), tokens(reported.compactMap(\.cached)))
-                }
-                if reported.allSatisfy({ $0.cacheWrite != nil }) && reported.contains(where: { ($0.cacheWrite ?? 0) > 0 }) {
-                    InfoLine(tr("캐시 쓰기", "Cache write"), tokens(reported.compactMap(\.cacheWrite)))
-                }
-            }
-            if reported.count < jobs.count {
-                Text(tr("미확인 \(jobs.count - reported.count)건", "Unreported · \(jobs.count - reported.count)"))
-                    .foregroundStyle(Color.quiet)
-            }
-        }
-    }
-
-    private func tokens(_ amounts: [Int]) -> String {
-        amounts.reduce(0, +).formatted() + tr(" 토큰", " tokens")
     }
 }

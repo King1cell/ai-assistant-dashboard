@@ -30,7 +30,7 @@ struct Conversation: Identifiable {
 
     func previousSession(for assistant: Assistant) -> Job? {
         guard !assistant.personal, let job = turns.last(where: { $0.assistant == assistant }),
-              job.stage == .finished, let thread = job.thread, UUID(uuidString: thread) != nil,
+              job.canContinue, let thread = job.thread, UUID(uuidString: thread) != nil,
               assistant != .codex || job.turn != nil else { return nil }
         return job
     }

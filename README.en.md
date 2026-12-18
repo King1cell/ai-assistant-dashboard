@@ -29,7 +29,11 @@ On the tested Apple Silicon Mac, the default driver stopped before compilation w
 
 [Live session checks for three assistants (Korean)](docs/handoffs.md#대화-재개-검증)
 
-The app uses the Codex executable bundled with the desktop app and requires ChatGPT sign-in. Real approval and cancellation paths still need validation. Claude Code uses its signed-in CLI. Gemini execution and quota checks go through Antigravity only. Duet requests and results still require manual transfer.
+The app uses the Codex executable bundled with the desktop app and requires ChatGPT sign-in. Tool approvals still need live verification. Claude Code uses its signed-in CLI. Gemini execution and quota checks go through Antigravity only. Duet requests and results still require manual transfer.
+
+**Stop and recover** · Wait for **Stopped** before sending a follow-up with **Resume**. An unconfirmed stop can mean the task is still running. Use **Check receipt** for Codex or **Find existing answer** for Claude Code and Gemini to look up a missing reply without submitting again. [Live checks in Korean](docs/handoffs.md#실행-중지와-복구)
+
+Filter **Usage** by project, period and model. Tasks, auxiliary calls and terminal sessions have separate totals. Terminal usage covers only the latest response per observed session. Unresolved counts and missing reports stay out of token totals.
 
 Local SQLite data lives under `.codex/work/DashboardData/`. The app retains external session metadata for 30 days. Turn off observation or clear external history per folder under **Manage projects**. Requests and results saved through the app can be deleted separately. Keep this unencrypted database private.
 

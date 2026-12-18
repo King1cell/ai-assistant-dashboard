@@ -9,10 +9,10 @@ enum Assistant: String, Codable, CaseIterable, Identifiable {
 }
 
 enum Stage: String, Codable {
-    case sending, running, approval, stopping, stopped, finished, failed, unknown, uncertain
+    case sending, running, approval, stopping, stopUnconfirmed, stopped, finished, failed, unknown, uncertain
     case prepared, delivered, requested
     var active: Bool { [.sending, .running, .approval, .stopping].contains(self) }
-    var needsAttention: Bool { [.requested, .approval, .uncertain, .failed, .prepared].contains(self) }
+    var needsAttention: Bool { [.requested, .approval, .stopUnconfirmed, .uncertain, .failed, .prepared].contains(self) }
 }
 
 struct Usage: Codable, Equatable {
@@ -52,12 +52,25 @@ struct Job: Identifiable, Codable, Equatable {
     var created: Date?
     var automatic: Bool?
     var resumed: Bool?
+    var stopRequested: Bool?
+    var messageDigest: Data?
+    var promptOrdinal: Int?
+    var precedingTurn: String?
+    var canContinue: Bool {
+        !external && !assistant.personal && (stage == .finished || (stage == .stopped && stopRequested == true))
+    }
+    mutating func lostContact() {
+        if stage == .stopping { stopRequested = true }
+        stage = stopRequested == true ? .stopUnconfirmed : .uncertain
+        if webDelivery != nil { webDelivery = .unconfirmed }
+    }
     var sessionUsage: Usage?
+    var usageScope: UsageScope?
     var webDelivery: WebDelivery?
     var webFingerprint: String?
     var feed: Feed?
     var external: Bool { cursor != nil }
-    var resumable: Bool { !external && assistant == .codex && (stage.active || stage == .uncertain) }
+    var resumable: Bool { !external && assistant == .codex && (stage.active || stage == .uncertain || stage == .stopUnconfirmed) }
     var displayedStage: Stage {
         external && stage.active && updated.timeIntervalSinceNow < -300 ? .unknown : stage
     }

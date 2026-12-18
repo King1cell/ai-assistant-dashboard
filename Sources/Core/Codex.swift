@@ -85,7 +85,7 @@ struct Permission {
         let response: Object
         if let prior {
             guard prior.project == folder.path, prior.assistant == .codex, !prior.external,
-                  prior.stage == .finished, let thread = prior.thread, let turn = prior.turn else {
+                  prior.canContinue, let thread = prior.thread, let turn = prior.turn else {
                 throw DashboardError.blocked
             }
             response = try await rpc.request("thread/resume", ["threadId": thread, "cwd": folder.path])
@@ -110,15 +110,27 @@ struct Permission {
         try await rpc.initialize()
         let response = try await rpc.request("thread/read", ["threadId": thread, "includeTurns": true]).object("thread")
         let candidates = response.objects("turns")
-        guard response.text("id") == thread, response.text("cwd") == saved.project,
-              let turn = candidates.first(where: { item in
-                  if let id = saved.turn { return item.text("id") == id }
-                  return saved.resumed != true && candidates.count == 1
-              })
-        else { return saved }
+        guard response.text("id") == thread, response.text("cwd") == saved.project else { return saved }
+        let turn: Object
+        if let id = saved.turn {
+            guard let found = candidates.first(where: { $0.text("id") == id }) else { return saved }
+            turn = found
+        } else if saved.resumed == true {
+            guard let previous = saved.precedingTurn, candidates.count >= 2,
+                  candidates[candidates.count - 2].text("id") == previous, let last = candidates.last,
+                  last.text("id") != nil, last.text("id") != previous,
+                  let message = last.objects("items").first(where: { $0.text("type") == "userMessage" }),
+                  let text = message.objects("content").first?.text("text"), saved.matchesMessage(text)
+            else { return saved }
+            turn = last
+        } else {
+            guard candidates.count == 1, let only = candidates.first else { return saved }
+            turn = only
+        }
         var job = saved
         job.turn = turn.text("id")
         finish(&job, turn: turn)
+        if job.stage == .uncertain || job.stage == .stopUnconfirmed { return saved }
         return job
     }
 
@@ -134,6 +146,8 @@ struct Permission {
         job.model = expected.model
         job.thread = threadID
         job.resumed = previous != nil
+        job.messageDigest = Data(SHA256.hash(data: Data(text.utf8)))
+        job.precedingTurn = previous?.turn
         try save(job, nil) // This commit must succeed before the only turn/start.
         let input: [Object] = [["type": "text", "text": text]]
         let turn = try await rpc.request("turn/start", ["threadId": threadID, "input": input]).object("turn")
@@ -144,6 +158,9 @@ struct Permission {
         try save(job, nil)
         while true {
             let frame = try await rpc.event()
+            if stopRequested, frame.text("id") == "cancel", frame["error"] != nil {
+                throw DashboardError.noReply
+            }
             guard let method = frame.text("method") else { continue }
             let params = frame.object("params")
             if let key = frame["id"] {
@@ -180,7 +197,9 @@ struct Permission {
                                       cacheWrite: usage["cacheWriteInputTokens"] as? Int,
                                       thinking: usage["reasoningOutputTokens"] as? Int)
                     job.sessionUsage = total
-                    job.usage = previous == nil ? total : total.since(previous?.sessionUsage ?? previous?.usage)
+                    let baseline = previous?.sessionUsage ?? (previous?.resumed == true ? nil : previous?.usage)
+                    job.usage = previous == nil ? total : total.since(baseline)
+                    if stopRequested { job.stopRequested = true }
                     job.stage = stopRequested ? .stopping : permission == nil ? .running : .approval
                     try save(job, permission)
                 }
@@ -190,6 +209,7 @@ struct Permission {
                     job.result = item.text("text")
                 }
             case "turn/completed" where params.object("turn").text("id") == id:
+                if stopRequested { job.stopRequested = true }
                 finish(&job, turn: params.object("turn"))
                 try save(job, nil)
                 return
@@ -209,6 +229,7 @@ struct Permission {
         guard !turnID.isEmpty, !stopRequested else { throw DashboardError.noReply }
         try rpc.write(["method": "turn/interrupt", "id": "cancel", "params": ["threadId": threadID, "turnId": turnID]])
         stopRequested = true
+        rpc.setTimeout(15)
         queue.removeAll()
     }
 
@@ -219,9 +240,12 @@ struct Permission {
             let answer = turn.objects("items").last { $0.text("type") == "agentMessage" && $0.text("phase") != "commentary" }
             job.result = answer?.text("text") ?? job.result
             job.stage = job.result?.isEmpty == false ? .finished : .uncertain
-        case "interrupted": job.stage = .stopped
+        case "interrupted":
+            job.stage = .stopped
+            job.stopRequested = true
+            job.result = nil
         case "failed": job.stage = .failed
-        default: job.stage = .uncertain
+        default: job.lostContact()
         }
     }
 }

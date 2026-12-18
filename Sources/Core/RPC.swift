@@ -6,46 +6,63 @@ import Foundation
     func write(_ frame: Object) throws
     func event() async throws -> Object
     func close()
+    func setTimeout(_ seconds: Int)
 }
 
 // A single consumer reads JSON lines in order. Notifications can precede the RPC reply.
 @MainActor final class RPC: CodexTransport {
     private let process: Process
     private let writer = Pipe()
+    private let streamEnd: AsyncThrowingStream<Data, Error>.Continuation
     private var iterator: AsyncThrowingStream<Data, Error>.Iterator
     private var sequence = 0
     private var pending = [Object]()
     private var timeout: Task<Void, Never>?
 
-    init(folder: URL) throws {
+    convenience init(folder: URL) throws {
         guard let executable = LocalTool.codex else { throw DashboardError.connection }
-        let p = LocalTool.process(executable, ["app-server", "--listen", "stdio://"], folder: folder)
+        try self.init(process: LocalTool.process(executable, ["app-server", "--listen", "stdio://"], folder: folder))
+    }
+
+    init(process p: Process) throws {
         let output = Pipe()
         p.standardInput = writer
         p.standardOutput = output
         process = p
         try p.run()
-        iterator = AsyncThrowingStream<Data, Error> { stream in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let file = output.fileHandleForReading
-                var bytes = Data()
-                while true {
-                    let block = file.availableData
-                    if block.isEmpty { break }
-                    bytes.append(block)
-                    while let end = bytes.firstIndex(of: 10) {
-                        stream.yield(Data(bytes[..<end]))
-                        bytes = bytes[(end + 1)...]
-                    }
-                    if bytes.count > 32 * 1024 * 1024 { break }
+        let (lines, stream) = AsyncThrowingStream<Data, Error>.makeStream()
+        streamEnd = stream
+        iterator = lines.makeAsyncIterator()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let file = output.fileHandleForReading
+            var bytes = Data()
+            while true {
+                let block = file.availableData
+                if block.isEmpty { break }
+                bytes.append(block)
+                while let end = bytes.firstIndex(of: 10) {
+                    if case .terminated = stream.yield(Data(bytes[..<end])) { return }
+                    bytes = bytes[(end + 1)...]
                 }
-                stream.finish()
+                if bytes.count > 32 * 1024 * 1024 { stream.finish(throwing: DashboardError.noReply); return }
             }
-        }.makeAsyncIterator()
+            stream.finish()
+        }
     }
+
+    func setTimeout(_ seconds: Int) {
+        timeout?.cancel()
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            self?.close()
+        }
+    }
+
+    func clearTimeout() { timeout?.cancel() }
 
     func close() {
         timeout?.cancel()
+        streamEnd.finish(throwing: DashboardError.noReply)
         try? writer.fileHandleForWriting.close()
         let p = process
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { p.terminate() } }
@@ -66,10 +83,7 @@ import Foundation
         sequence += 1
         let id = sequence
         try write(["method": method, "params": params, "id": id])
-        timeout = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(35)) } catch { return }
-            self?.close()
-        }
+        setTimeout(35)
         defer { timeout?.cancel() }
         while true {
             let frame = try await read()
