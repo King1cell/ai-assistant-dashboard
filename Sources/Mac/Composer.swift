@@ -13,6 +13,7 @@ struct ChatInput: View {
     @Bindable var state: Dashboard
     @FocusState private var writing: Bool
     @State private var planning = false
+    @State private var choosing = false
 
     private var ready: Bool {
         state.canCompose && !state.checking && state.draft.valid && state.recipient != nil
@@ -38,10 +39,12 @@ struct ChatInput: View {
             } else if state.draft.request.utf8.count > 32768 {
                 Text(tr("요청은 32KB까지 쓸 수 있어요.", "Requests are limited to 32 KB.")).foregroundStyle(Color.warning)
             } else if state.recipient == nil {
-                Text(state.draft.collaborate ?
-                     tr("메인 한도 확인 필요 · ⌘R로 새로고침하세요.", "Check lead quotas with ⌘R.") :
-                     tr("자동 배분할 비서가 없어요. 직접 선택하세요.", "No eligible assistant. Choose one manually."))
-                    .foregroundStyle(Color.warning)
+                if state.checking {
+                    Text(tr("모델과 한도 확인 중…", "Checking models and quotas…")).foregroundStyle(Color.quiet)
+                } else {
+                    Text(tr("자동 배분할 모델이 없어요. ⌘R로 새로고침하거나 직접 선택하세요.",
+                            "No eligible lead. Refresh with ⌘R or choose manually.")).foregroundStyle(Color.warning)
+                }
             } else if let active = state.active, let job = state.records.first(where: { $0.id == active }) {
                 Button { state.showJob(job) } label: {
                     Label(state.name(job.assistant) + " · " + job.stage.label, systemImage: "arrow.up.right.circle")
@@ -94,36 +97,31 @@ struct ChatInput: View {
             .overlay(RoundedRectangle(cornerRadius: 21).stroke(writing ? Color.brand.opacity(0.72) : Color.primary.opacity(0.18)))
             .shadow(color: .black.opacity(0.055), radius: 9, y: 3)
             .disabled(state.sample || !state.storageReady)
+            .task(id: state.draftPath) { await state.loadModels() }
+            .onChange(of: state.checking) { _, busy in
+                if !busy && state.models.isEmpty { Task { await state.loadModels() } }
+            }
             .sheet(isPresented: $planning) { PlanEditor(state: state) }
     }
 
     private var assistantMenu: some View {
-        Menu {
-            Button { select(nil) } label: {
-                Label(tr("자동 배분", "Auto assign"), systemImage: state.draft.automatic ? "checkmark" : "sparkles")
-            }
-            Button { planning = true } label: {
-                Label(state.draft.attachment == nil ? tr("협업 계획…", "Plan collaboration…") :
-                        tr("협업 · 첨부 삭제 필요", "Team · Remove attachment first"), systemImage: "person.2")
-            }.disabled(!state.canCompose || state.checking || state.draft.attachment != nil)
-            Divider()
-            ForEach(Assistant.allCases) { agent in
-                let selected = !state.draft.automatic && state.draft.assistant == agent
-                Button { select(agent) } label: {
-                    Label(state.name(agent) + (agent.browserChat ? " · " + (agent == .muse ? "Muse" : "Dots") :
-                                                agent == .duet && DuetApp.installed() != nil ? tr(" · Mac 앱", " · Mac app") :
-                                                agent.personal ? tr(" · 직접 전달", " · Manual") :
-                                                agent == .gemini ? " · Antigravity" : ""),
-                          systemImage: selected ? "checkmark" : agent.symbol)
-                }
-            }
-        } label: {
+        Button { choosing = true } label: {
             let title = state.draft.automatic ? automaticTitle :
                 (state.draft.collaborate ? tr("메인 · ", "Lead · ") : "") + state.name(state.draft.assistant)
-            Label(title, systemImage: state.draft.automatic ? "sparkles" : state.draft.assistant.symbol)
-                .lineLimit(1).fontWeight(.medium)
-        }.menuStyle(.borderlessButton).frame(maxWidth: 175, alignment: .leading)
-            .accessibilityLabel(tr("담당 비서", "Assistant"))
+            HStack(spacing: 5) {
+                Label(title, systemImage: state.draft.automatic ? "sparkles" : state.draft.assistant.symbol)
+                    .lineLimit(1).fontWeight(.medium)
+                Image(systemName: "chevron.down").font(.caption2.bold())
+            }
+        }.buttonStyle(.borderless).frame(maxWidth: 175, alignment: .leading)
+            .accessibilityLabel(tr("메인 선택", "Choose lead"))
+            .accessibilityValue(state.draft.automatic ? automaticTitle : state.name(state.draft.assistant))
+            .popover(isPresented: $choosing, arrowEdge: .top) {
+                ModelPicker(state: state, select: select) {
+                    choosing = false
+                    planning = true
+                }
+            }
     }
 
     private var automaticTitle: String {
@@ -132,6 +130,7 @@ struct ChatInput: View {
     }
 
     private func select(_ agent: Assistant?) {
+        choosing = false
         state.draft.automatic = agent == nil
         if let agent {
             state.draft.assistant = agent
@@ -148,7 +147,7 @@ struct Composer: View {
 
     var body: some View {
         let agent = state.draft.assistant
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: state.cooperating ? 11 : 16) {
             HStack {
                 Avatar(assistant: agent, picture: state.identity(agent).avatar)
                 VStack(alignment: .leading, spacing: 4) {
@@ -248,20 +247,17 @@ struct Composer: View {
     }
 
     @ViewBuilder private var settings: some View {
-        if let info = state.commandReview {
-            InfoLine(tr("구독", "Subscription"), info.subscription)
-            InfoLine(tr("실행 설정", "Settings"), [info.model, info.effort].filter { !$0.isEmpty }.joined(separator: " · "))
-            if info.commandWildcard || helperAllowsCommands { CommandPolicyNotice() }
-            else {
+        if let settings = state.reviewSettings {
+            let subscription = state.commandReview?.subscription ?? state.inspection?.profile?.subscription
+            if let subscription { InfoLine(tr("구독", "Subscription"), subscription) }
+            InfoLine(tr("모델", "Model"), settings.title + " · " + settings.reasoning).help(settings.raw)
+            InfoLine(tr("권한", "Access"), settings.access)
+            if settings.commandWildcard || helperAllowsCommands { CommandPolicyNotice() }
+            else if state.commandReview != nil || state.helpers.contains(.claude) {
                 Text(tr("이미 허용한 도구는 확인 없이 실행될 수 있어요.",
                         "Tools already allowed by the provider may run without prompting."))
                     .foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
             }
-        } else if let profile = state.inspection?.profile {
-            InfoLine(tr("구독", "Subscription"), profile.subscription)
-            InfoLine(tr("모델", "Model"), profile.model + " · " + profile.effort)
-            InfoLine(tr("권한", "Access"), profile.access + " · " + profile.approvals)
-            if helperAllowsCommands { CommandPolicyNotice() }
         }
         let limits = state.limits(for: state.draft.assistant)
         InfoLine(tr("남은 한도", "Remaining quota"), limits.isEmpty ? tr("미확인 · 직접 승인 필요", "Unknown · Confirm manually") :
@@ -295,10 +291,8 @@ private struct CooperationOptions: View {
                         "Lead quota unavailable. Refresh or switch off Auto team.")).foregroundStyle(Color.warning)
             } else {
                 Text(tr("참여 허용 · 남은 한도", "Allowed helpers · Remaining quota")).font(.headline)
-                HStack(spacing: 18) {
-                    ForEach(PlanAccess.agents.filter { $0 != main }) { agent in
-                        helper(agent)
-                    }
+                ForEach(PlanAccess.agents.filter { $0 != main }) { agent in
+                    helper(agent)
                 }
                 Text(tr("필요할 때만 같은 프로젝트에서 최대 2명에게 맡겨요. 답변은 메인에게 전달해요.",
                         "Up to two helpers work in this project when needed. The lead receives their answers."))
@@ -318,11 +312,24 @@ private struct CooperationOptions: View {
     private func helper(_ agent: Assistant) -> some View {
         let participant = state.participants[agent]
         let enabled = participant?.ready == true
-        let label = enabled ? participant?.remaining.map { " · \($0)%" } ?? "" : tr(" · 사용 불가", " · Unavailable")
+        let label = enabled ? participant?.remaining.map { "\($0)%" } ?? "" : tr("사용 불가", "Unavailable")
         return Toggle(isOn: Binding(
             get: { state.allowedHelpers.contains(agent) && enabled },
             set: { if $0 { state.allowedHelpers.insert(agent) } else { state.allowedHelpers.remove(agent) } }
-        )) { Text(state.name(agent) + label).monospacedDigit() }
+        )) {
+            if let settings = participant?.settings {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(state.name(agent)).fontWeight(.medium)
+                        Text(settings.title).foregroundStyle(Color.quiet)
+                        Spacer()
+                        Text(label).monospacedDigit()
+                    }
+                    Text(settings.detail).foregroundStyle(settings.commandWildcard ? Color.warning : Color.quiet)
+                }.fixedSize(horizontal: false, vertical: true)
+            } else { Text(state.name(agent) + (label.isEmpty ? "" : " · " + label)).monospacedDigit() }
+        }
+        .help(participant?.settings?.raw ?? state.name(agent))
         .toggleStyle(.checkbox).disabled(!enabled)
     }
 }

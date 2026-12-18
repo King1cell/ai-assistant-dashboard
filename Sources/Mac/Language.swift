@@ -113,24 +113,6 @@ extension Color {
     static let quiet = Color.primary.opacity(0.68)
 }
 
-extension Profile {
-    var access: String {
-        switch sandbox {
-        case "workspaceWrite": tr("프로젝트 편집", "Workspace write")
-        case "readOnly": tr("읽기 전용", "Read only")
-        case "dangerFullAccess": tr("전체 접근", "Full access")
-        default: sandbox
-        }
-    }
-    var approvals: String {
-        switch approval {
-        case "on-request": tr("요청 시 승인", "On request")
-        case "never": tr("승인 요청 없음", "Never ask")
-        default: approval
-        }
-    }
-}
-
 extension Coordination.Role {
     var label: String {
         switch self {

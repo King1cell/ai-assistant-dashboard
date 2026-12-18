@@ -14,9 +14,8 @@ struct PlanEditor: View {
         let text = state.draft.request
         let lines = text.split(whereSeparator: \.isNewline).map(String.init)
         let tasks = (2...3).contains(lines.count) ? lines : [text, ""]
-        let available = providers.filter { state.exclusion($0) == nil }
         let steps = tasks.enumerated().map { index, task in
-            let suggestion = Assistant.recommended(for: task, among: available)
+            let suggestion = state.recommend(task)
             return WorkPlan.Part(agent: task.isEmpty ? providers[index] : suggestion ?? providers[index], task: task)
         }
         _plan = State(initialValue: WorkPlan(goal: String((lines.first ?? "").prefix(80)), steps: steps))
@@ -69,8 +68,7 @@ struct PlanEditor: View {
                 }.fixedSize()
                 Spacer()
                 Button(tr("담당 추천", "Suggest")) {
-                    let eligible = providers.filter { state.exclusion($0) == nil }
-                    if let agent = Assistant.recommended(for: plan.steps[i].task, among: eligible) {
+                    if let agent = state.recommend(plan.steps[i].task) {
                         plan.steps[i].agent = agent
                     }
                 }.buttonStyle(.borderless).disabled(plan.steps[i].task.isEmpty)

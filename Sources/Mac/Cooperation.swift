@@ -9,9 +9,9 @@ struct Participant {
     }
     let route: Route
     let limits: [Limit]
-    let model: String?
+    let settings: ModelSettings?
 
-    var remaining: Int? { Limit.allowance(limits, model: model) }
+    var remaining: Int? { Limit.allowance(limits, model: settings?.model) }
     var ready: Bool {
         if case .personal = route { return true }
         return (remaining ?? 0) > 0
@@ -20,7 +20,7 @@ struct Participant {
     init(_ review: CommandReview, limits: [Limit]) {
         route = .command(review)
         self.limits = limits
-        model = review.model
+        settings = ModelSettings(review)
     }
 
     init?(_ snapshot: Inspection) {
@@ -28,20 +28,22 @@ struct Participant {
               let settings = snapshot.accountSettings else { return nil }
         route = .codex(settings)
         limits = snapshot.limits
-        model = snapshot.profile?.model ?? snapshot.model
+        self.settings = snapshot.profile.map(ModelSettings.init) ?? snapshot.configuration
     }
 
     init(_ destination: WebDestination) {
         route = .personal(destination)
         limits = []
-        model = nil
+        settings = nil
     }
 
-    @MainActor static func check(_ assistant: Assistant, folder: URL) async -> Self? {
+    @MainActor static func check(_ assistant: Assistant, folder: URL, verifyAccess: Bool = false) async -> Self? {
         do {
             if assistant == .codex {
                 let client = try Codex(folder: folder)
                 defer { client.close() }
+                // Only an explicit permission check or the handoff review resolves session defaults.
+                if verifyAccess { return try await Self(client.prepare(ephemeral: true)) }
                 return try await Self(client.inspect())
             }
             let account = try await Task.detached { try CommandReview.checkAccount(assistant, at: folder) }.value
@@ -57,7 +59,7 @@ struct Participant {
             do {
                 let snapshot = try await client.prepare(resuming: prior)
                 guard snapshot.accountSettings == settings, let profile = snapshot.profile,
-                      Participant(snapshot)?.ready == true else { throw DashboardError.changed }
+                      Participant(snapshot)?.ready == true, ModelSettings(profile) == self.settings else { throw DashboardError.changed }
                 return .codex(client, profile)
             } catch { client.close(); throw error }
         case .command(let approved):
@@ -95,7 +97,7 @@ extension Dashboard {
         let others = PlanAccess.agents.filter { $0 != main && $0.available }
         await withTaskGroup(of: (Assistant, Participant?).self) { group in
             for agent in others {
-                group.addTask { (agent, await Participant.check(agent, folder: folder)) }
+                group.addTask { (agent, await Participant.check(agent, folder: folder, verifyAccess: true)) }
             }
             for await (agent, participant) in group { options[agent] = participant }
         }

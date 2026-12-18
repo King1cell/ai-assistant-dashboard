@@ -8,8 +8,8 @@ import Observation
 
     var label: String {
         switch self {
-        case .codex(_, let profile): return profile.summary
-        case .command(let review): return [review.subscription, review.model, review.effort].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .codex(_, let profile): return profile.subscription + " · " + ModelSettings(profile).summary
+        case .command(let review): return review.subscription + " · " + ModelSettings(review).summary
         }
     }
 

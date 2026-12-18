@@ -36,6 +36,9 @@ enum Screen: Equatable {
     private(set) var records = [Job]()
     private(set) var lastCheck: Inspection?
     private var inspections: [String: Inspection] = [:]
+    private var catalogPath: String?
+    private var catalog = [Assistant: Participant]()
+    var models: [Assistant: Participant] { draftPath == catalogPath ? catalog : [:] }
     private struct Slot: Hashable {
         let path: String
         let id: String
@@ -315,6 +318,7 @@ enum Screen: Equatable {
             if slot?.path == path { slot = nil; draft = Draft(); restoreChat() }
             drafts = drafts.filter { $0.key.path != path }
             inspections[path] = nil
+            if catalogPath == path { catalog.removeAll(); catalogPath = nil }
             if activityProject == path { activityProject = nil }
             selected = nil
         }
@@ -409,32 +413,64 @@ enum Screen: Equatable {
         do { try store?.save(workspace) } catch { storageError() }
     }
 
-    // Query just the current context. Adding folders never fans out into provider sessions.
-    func refresh() async {
-        guard !sample, !checking, prepared == nil, let path = contextPath, let store else { return }
+    // The picker and automatic routing share one project-specific, in-memory snapshot.
+    // Reading it opens no model sessions and never sends the draft.
+    func loadModels(force: Bool = false) async {
+        guard !sample, !checking, !composing, let path = draftPath, path == contextPath, workspace.includes(path),
+              force || path != catalogPath, readable(path) else { return }
         checking = true
         defer { checking = false }
+        await inspectModels(at: path)
+    }
+
+    func checkCodexAccess() async {
+        guard !checking, !composing, let path = draftPath, catalogPath == path, readable(path) else { return }
+        checking = true
+        defer { checking = false }
+        let result = await Participant.check(.codex, folder: URL(fileURLWithPath: path), verifyAccess: true)
+        guard !Task.isCancelled, path == draftPath, path == catalogPath else { return }
+        catalog[.codex] = result
+    }
+
+    private func inspectModels(at path: String) async {
         let folder = URL(fileURLWithPath: path)
-        let quota = Task.detached(priority: .utility) { (try? Limit.gemini(folder: folder)) ?? [] }
-        let claudeQuota = Task.detached(priority: .utility) {
-            (try? CommandReview.checkAccount(.claude, at: folder).limits) ?? []
-        }
-        await scan()
+        async let google = Participant.check(.gemini, folder: folder)
+        async let anthropic = Participant.check(.claude, folder: folder)
         var snapshot = Inspection()
         do {
             let client = try Codex(folder: folder)
             defer { client.close() }
             snapshot = try await client.inspect()
         } catch { snapshot = Inspection() }
+        let (geminiAccount, claudeAccount) = await (google, anthropic)
+        // Preserve quota visibility even when an exhausted Gemini account cannot select a model.
+        var googleLimits = geminiAccount?.limits
+        if googleLimits == nil, LocalTool.antigravity != nil {
+            googleLimits = await Task.detached { try? Limit.gemini(folder: folder) }.value
+        }
+        guard !Task.isCancelled, path == contextPath, workspace.includes(path) else { return }
         inspections[path] = snapshot
         lastCheck = snapshot
-        gemini = await quota.value
-        claude = await claudeQuota.value
+        catalogPath = path
+        catalog = [:]
+        catalog[.codex] = Participant(snapshot)
+        catalog[.claude] = claudeAccount
+        catalog[.gemini] = geminiAccount
+        gemini = googleLimits ?? []
+        claude = claudeAccount?.limits ?? []
         workspace.recordQuota(claude, for: .claude)
         workspace.recordQuota(snapshot.limits, for: .codex, blocked: snapshot.exhausted)
         workspace.recordQuota(gemini, for: .gemini)
         workspace.lookups += 1
-        do { try store.save(workspace) } catch { storageError() }
+        do { try store?.save(workspace) } catch { storageError() }
+    }
+
+    func refresh() async {
+        guard !sample, !checking, prepared == nil, let path = contextPath, let store else { return }
+        checking = true
+        defer { checking = false }
+        await scan()
+        await inspectModels(at: path)
         for job in records where job.resumable && job.id != active && readable(job.project) {
             guard let client = try? Codex(folder: URL(fileURLWithPath: job.project)) else { continue }
             defer { client.close() }
@@ -483,20 +519,25 @@ enum Screen: Equatable {
     }
 
     private var candidates: [Assistant] {
-        Assistant.allCases.filter { !$0.personal && exclusion($0) == nil }
+        PlanAccess.agents.filter { exclusion($0) == nil && models[$0]?.ready == true }
+    }
+
+    func recommend(_ text: String, previous: Assistant? = nil) -> Assistant? {
+        let kind = draft.collaborate ? WorkKind.deliverable(text) : WorkKind(text)
+        let scores = models.compactMapValues { $0.ready ? $0.settings?.index : nil }
+        return kind.recommend(among: candidates, previous: previous, scores: scores)
     }
 
     var recipient: Assistant? {
         guard draft.automatic else { return draft.assistant }
         let previous = chat?.last.coordination?.leader ?? chat?.last.assistant
-        if draft.collaborate {
-            let order = WorkKind.deliverable(draft.request).priority(previous: previous)
-            return order.first { candidates.contains($0) && (Limit.allowance(limits(for: $0)) ?? 0) > 0 }
-        }
-        return Assistant.recommended(for: draft.request, among: candidates, previous: previous)
+        return recommend(draft.request, previous: previous)
     }
 
     var routingReason: String {
+        if let entry = models[draft.assistant], entry.ready, let score = entry.settings?.index {
+            return tr("AA 종합 지수 ", "AA Intelligence Index ") + String(score)
+        }
         switch draft.collaborate ? WorkKind.deliverable(draft.request) : WorkKind(draft.request) {
         case .research: return tr("조사·검색", "Research")
         case .writing: return tr("설계·작성·검토", "Design, writing and review")
@@ -575,7 +616,7 @@ enum Screen: Equatable {
                 let snapshot = try await reviewCommand(agent, at: URL(fileURLWithPath: path))
                 guard composing, draft.assistant == agent, draftPath == path else { return }
                 commandReview = snapshot
-                await prepareHelpers(lead: Participant(snapshot, limits: limits(for: agent)), folder: snapshot.folder)
+                await prepareParticipants(lead: Participant(snapshot, limits: limits(for: agent)), folder: snapshot.folder)
                 return
             }
             let client = try Codex(folder: URL(fileURLWithPath: path))
@@ -584,7 +625,7 @@ enum Screen: Equatable {
             guard prepared === client, draftPath == path else { return }
             inspections[path] = snapshot
             lastCheck = snapshot
-            await prepareHelpers(lead: Participant(snapshot), folder: URL(fileURLWithPath: path))
+            await prepareParticipants(lead: Participant(snapshot), folder: URL(fileURLWithPath: path))
         } catch {
             guard composing else { return }
             prepared?.close()
@@ -606,6 +647,27 @@ enum Screen: Equatable {
             draftError = tr("전송 보류 · 로그인과 모델, 남은 한도를 확인해 주세요.",
                             "On hold. Check your sign-in, model and quota.")
         }
+    }
+
+    private func prepareParticipants(lead: Participant?, folder: URL) async {
+        let agent = draft.assistant
+        await prepareHelpers(lead: lead, folder: folder)
+        guard composing, draft.assistant == agent, draftPath == folder.path, !Task.isCancelled,
+              catalogPath == folder.path else { return }
+        catalog[agent] = lead
+        if cooperating, !participants.isEmpty {
+            for other in PlanAccess.agents where other != agent { catalog[other] = participants[other] }
+        }
+        if draft.automatic, recipient != agent {
+            discardReview()
+            draftError = tr("모델이나 한도가 바뀌었어요. 닫고 메인을 다시 확인하세요.",
+                            "Model or quota changed. Close and check the lead again.")
+        }
+    }
+
+    var reviewSettings: ModelSettings? {
+        if let commandReview { return ModelSettings(commandReview) }
+        return inspection?.profile.map(ModelSettings.init)
     }
 
     var reviewed: Bool {
@@ -1046,7 +1108,8 @@ extension Dashboard {
             let alias = name(helper)
             let nickname = helper.personal && alias != helper.id && message.contains(alias) ?
                 " (" + alias.filter { $0.isLetter || $0.isNumber } + ")" : ""
-            return "\(helper.id) | \(helper.specialty)\(nickname) | \(quota)"
+            let benchmark = approved[helper]?.settings?.index.map { " | AA \($0)" } ?? ""
+            return "\(helper.id) | \(helper.specialty)\(nickname) | \(quota)\(benchmark)"
         }.joined(separator: "\n")
         let reason = draft.automatic ? routingReason : tr("직접 선택", "Selected")
         var lead = original
