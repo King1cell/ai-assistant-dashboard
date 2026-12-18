@@ -113,7 +113,7 @@ private struct MessageView: View {
                     Text(job.request ?? job.title).font(.system(size: 15)).lineSpacing(4).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }.padding(.horizontal, 17).padding(.vertical, 12)
-                    .background(Color.primary.opacity(0.062), in: RoundedRectangle(cornerRadius: 18))
+                    .background(Color.messageFill, in: RoundedRectangle(cornerRadius: 18))
             }
             if job.feed?.assistant == .muse || job.assistant == .muse {
                 let posts = SocialPost.collect([job.request ?? ""])

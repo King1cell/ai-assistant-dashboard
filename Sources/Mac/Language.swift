@@ -36,10 +36,9 @@ extension Stage {
 
     var tint: Color {
         switch self {
-        case .finished: .brand
-        case .failed: .red
-        case .uncertain, .approval, .prepared, .requested: .warning
-        case .running, .sending, .delivered: .blue
+        case .finished: .quiet
+        case .failed, .uncertain, .approval, .prepared, .requested: .warning
+        case .running, .sending, .delivered: .brand
         default: .secondary
         }
     }
@@ -85,28 +84,27 @@ extension Assistant {
         case .dots: "ellipsis"
         }
     }
-    var tint: Color {
-        switch self {
-        case .codex, .dots: .brand
-        case .claude, .duet: .warning
-        case .gemini: .indigo
-        case .muse: .blue
-        }
-    }
 }
 
 extension Color {
-    static let brand = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.32, green: 0.84, blue: 0.75, alpha: 1)
-            : NSColor(srgbRed: 0.01, green: 0.41, blue: 0.36, alpha: 1)
-    })
-    static let warning = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 1, green: 0.68, blue: 0.38, alpha: 1)
-            : NSColor(srgbRed: 0.66, green: 0.29, blue: 0.07, alpha: 1)
-    })
-    static let surface = Color(nsColor: .textBackgroundColor)
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
+                           green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        })
+    }
+
+    // Dark mode needs different burgundies for text on black and for fills under white.
+    static let brand = adaptive(0x811D3A, 0xEA829C)
+    static let brandFill = adaptive(0x811D3A, 0xB62F51)
+    static let warning = adaptive(0xAB1635, 0xFF929A)
+    static let surface = adaptive(0xFFFFFF, 0x171618)
+    static let panel = adaptive(0xF7F6F7, 0x111012)
+    static let raised = adaptive(0xFFFFFF, 0x232124)
+    static let selectionFill = adaptive(0xEFE3E7, 0x3F222D)
+    static let messageFill = adaptive(0xF6F1F3, 0x302329)
     static let line = Color.primary.opacity(0.11)
     static let quiet = Color.primary.opacity(0.68)
 }

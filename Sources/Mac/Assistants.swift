@@ -32,26 +32,26 @@ struct AgentGrid: View {
                         VStack(spacing: 7) {
                             Avatar(assistant: agent, picture: state.identity(agent).avatar,
                                    pose: working ? .working : waiting ? .waiting : .idle)
-                                .overlay { if working { ActivityRing(tint: agent.tint) } }
+                                .overlay { if working { ActivityRing() } }
                                 .overlay(alignment: .bottomTrailing) {
                                     if working {
                                         Image(systemName: "play.circle.fill").symbolRenderingMode(.palette)
-                                            .foregroundStyle(.white, agent.tint)
+                                            .foregroundStyle(.white, Color.brandFill)
                                             .background(Circle().fill(Color.surface)).offset(x: 5, y: 5)
                                     }
                                 }
                                 .overlay(alignment: .topTrailing) {
                                     if waiting || (sent && !working) {
                                         Image(systemName: waiting ? "exclamationmark.circle.fill" : "paperplane.circle.fill")
-                                            .symbolRenderingMode(.palette).foregroundStyle(.white, waiting ? Color.warning : .blue)
+                                            .symbolRenderingMode(.palette).foregroundStyle(Color.surface, waiting ? Color.warning : Color.primary)
                                             .background(Circle().fill(Color.surface)).offset(x: 5, y: -5)
                                     }
                                 }
                             Text(shortName(agent))
                                 .font(.system(size: 11, weight: working || selected ? .semibold : .regular))
-                                .foregroundStyle(working ? agent.tint : .primary).lineLimit(1).minimumScaleFactor(0.85)
+                                .foregroundStyle(working || selected ? Color.brand : .primary).lineLimit(1).minimumScaleFactor(0.85)
                         }.frame(maxWidth: .infinity).padding(.vertical, 8)
-                            .background(selected ? agent.tint.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                            .background(selected ? Color.selectionFill : .clear, in: RoundedRectangle(cornerRadius: 12))
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).help(state.name(agent) + " " + status)
                         .accessibilityLabel(state.name(agent)).accessibilityValue(status)
@@ -83,7 +83,7 @@ struct AgentGrid: View {
 }
 
 private struct ActivityRing: View {
-    let tint: Color
+    private let tint = Color.brand
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 24, paused: reduced)) { time in

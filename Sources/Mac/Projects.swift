@@ -74,7 +74,7 @@ struct ProjectList: View {
                 }.help(tr("새 대화", "New chat")).disabled(!state.canStartChat)
                     .accessibilityLabel(state.projectLabel(path) + " · " + tr("새 대화", "New chat"))
             }.padding(.horizontal, 5)
-                .background(current && (state.chat == nil || !expanded) ? Color.primary.opacity(0.06) : .clear,
+                .background(current && (state.chat == nil || !expanded) ? Color.selectionFill : .clear,
                             in: RoundedRectangle(cornerRadius: 8))
             if expanded {
                 ForEach(chats) { chat in
@@ -83,7 +83,8 @@ struct ProjectList: View {
                     Button { state.openChat(path, id: chat.id) } label: {
                         HStack(spacing: 7) {
                             Text(chat.title).lineLimit(1).truncationMode(.tail)
-                                .fontWeight(selected ? .medium : .regular)
+                                .fontWeight(selected ? .semibold : .regular)
+                                .foregroundStyle(selected ? Color.brand : Color.primary)
                             Spacer(minLength: 0)
                             if stage.active || stage.needsAttention {
                                 Image(systemName: stage.symbol).foregroundStyle(stage.tint).accessibilityLabel(stage.label)
@@ -93,7 +94,7 @@ struct ProjectList: View {
                                     .font(.system(size: 11)).monospacedDigit().foregroundStyle(Color.quiet)
                             }
                         }.padding(.leading, 28).padding(.trailing, 9).frame(height: 31).contentShape(Rectangle())
-                            .background(selected ? Color.primary.opacity(0.075) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                            .background(selected ? Color.selectionFill : .clear, in: RoundedRectangle(cornerRadius: 8))
                     }.help(chat.first.title).accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }

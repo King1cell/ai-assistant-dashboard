@@ -37,7 +37,7 @@ struct ChatInspector: View {
                     Image(systemName: "chevron.right").font(.caption)
                 }.padding(.horizontal, 18).frame(height: 48).contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(Color.quiet)
-        }.background(Color.primary.opacity(0.012))
+        }.background(Color.panel)
             .onChange(of: state.chatID) { _, _ in expanded = false }
     }
 
@@ -52,7 +52,7 @@ struct ChatInspector: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Image(systemName: job.assistant.symbol).foregroundStyle(job.assistant.tint)
+                                Image(systemName: job.assistant.symbol).foregroundStyle(job.stage.active ? Color.brand : Color.primary)
                                 Text(state.name(job.assistant)).fontWeight(.medium).lineLimit(1)
                                 Spacer(minLength: 3)
                                 Status(stage: job.stage)
@@ -70,7 +70,8 @@ struct ChatInspector: View {
                                     .font(.caption).monospacedDigit().foregroundStyle(Color.quiet)
                             }
                         }.padding(10).contentShape(Rectangle())
-                            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 11))
+                            .background(Color.raised, in: RoundedRectangle(cornerRadius: 11))
+                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.line))
                     }.buttonStyle(.plain).help(tr("메시지 보기", "Show message"))
                 }
                 if chat.turns.count > 3 {
@@ -131,7 +132,7 @@ struct ChatInspector: View {
                     agent == .gemini ? state.gemini : []
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 7) {
-                        Image(systemName: agent.symbol).foregroundStyle(agent.tint).frame(width: 16)
+                        Image(systemName: agent.symbol).frame(width: 16)
                         Text(agent.id).fontWeight(.medium)
                         Spacer(minLength: 0)
                         if limits.isEmpty {

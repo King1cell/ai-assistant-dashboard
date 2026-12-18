@@ -11,8 +11,11 @@ struct Sidebar: View {
                     HStack {
                         Label(tr("새 대화", "New chat"), systemImage: "square.and.pencil").fontWeight(.semibold)
                         Spacer()
-                        Text("⌘N").font(.caption).foregroundStyle(Color.quiet)
-                    }.frame(height: 33).padding(.horizontal, 10).contentShape(Rectangle())
+                        Text("⌘N").font(.caption).foregroundStyle(.white.opacity(0.88))
+                    }.frame(height: 35).padding(.horizontal, 11)
+                        .foregroundStyle(.white)
+                        .background(Color.brandFill, in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(!state.canStartChat)
             }
             HStack(spacing: 8) {
@@ -76,7 +79,7 @@ struct Sidebar: View {
                 }.foregroundStyle(Color.quiet).buttonStyle(.plain).padding(.horizontal, 8)
             }
         }.padding(.horizontal, 13).padding(.top, 14).padding(.bottom, 14)
-            .background(Color.primary.opacity(0.028))
+            .background(Color.panel)
             .sheet(isPresented: $tour) { Tour() }
     }
 
@@ -85,11 +88,11 @@ struct Sidebar: View {
         return Button { state.navigate(page) } label: {
             Image(systemName: icon).font(.system(size: 15)).frame(maxWidth: .infinity).frame(height: 30)
                 .foregroundStyle(selected ? Color.brand : Color.quiet)
-                .background(selected ? Color.brand.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .background(selected ? Color.selectionFill : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
-                        Text("\(count)").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.surface)
-                            .padding(.horizontal, 4).background(Color.warning, in: Capsule())
+                        Text("\(count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 4).background(Color.brandFill, in: Capsule())
                     }
                 }.contentShape(Rectangle())
         }.buttonStyle(.plain).help(page.title).accessibilityLabel(page.title)
@@ -157,7 +160,7 @@ struct Inbox: View {
                             Button { state.selected = job.id } label: {
                                 VStack(alignment: .leading, spacing: 9) {
                                     HStack(spacing: 6) {
-                                        Image(systemName: job.assistant.symbol).foregroundStyle(job.assistant.tint)
+                                        Image(systemName: job.assistant.symbol).foregroundStyle(picked ? Color.brand : Color.primary)
                                             .accessibilityHidden(true)
                                         Text(state.name(job.assistant)).fontWeight(.medium)
                                         Spacer()
@@ -176,7 +179,7 @@ struct Inbox: View {
                                         } else { Text(job.source).font(.system(size: 12)) }
                                     }.foregroundStyle(Color.quiet)
                                 }.padding(13).contentShape(Rectangle())
-                                    .background(picked ? Color.brand.opacity(0.08) : .clear,
+                                    .background(picked ? Color.selectionFill : .clear,
                                                 in: RoundedRectangle(cornerRadius: 11))
                                     .overlay(RoundedRectangle(cornerRadius: 11).stroke(picked ? Color.brand.opacity(0.26) : .clear))
                             }.buttonStyle(.plain).accessibilityAddTraits(picked ? .isSelected : [])

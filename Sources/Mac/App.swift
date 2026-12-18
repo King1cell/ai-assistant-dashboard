@@ -114,9 +114,9 @@ struct Avatar: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityLabel(assistant.id)
         } else {
             Image(systemName: assistant.symbol).font(.system(size: 16, weight: .semibold))
-            .frame(width: 36, height: 36).foregroundStyle(assistant.tint)
-            .background(assistant.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-            .accessibilityLabel(assistant.id)
+                .frame(width: 36, height: 36).foregroundStyle(.primary)
+                .background(Color.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityLabel(assistant.id)
         }
     }
 }

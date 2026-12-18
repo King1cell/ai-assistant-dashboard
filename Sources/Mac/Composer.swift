@@ -63,16 +63,16 @@ struct ChatInput: View {
                 }
                 Button { state.beginReview() } label: {
                     Image(systemName: "arrow.up").font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color.surface).frame(width: 33, height: 33)
-                        .background(ready ? Color.primary : Color.primary.opacity(0.23), in: Circle())
+                        .foregroundStyle(ready ? Color.white : Color.surface).frame(width: 33, height: 33)
+                        .background(ready ? Color.brandFill : Color.primary.opacity(0.23), in: Circle())
                         .contentShape(Circle())
                 }.buttonStyle(.plain).disabled(!ready).keyboardShortcut(.return, modifiers: .command)
                     .accessibilityLabel(tr("전송 전 확인", "Review before sending"))
                     .help(tr("전송 전 확인 ⌘↩", "Review before sending ⌘↩"))
             }
         }.padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: 21))
-            .overlay(RoundedRectangle(cornerRadius: 21).stroke(writing ? Color.brand.opacity(0.55) : Color.primary.opacity(0.18)))
+            .background(Color.raised, in: RoundedRectangle(cornerRadius: 21))
+            .overlay(RoundedRectangle(cornerRadius: 21).stroke(writing ? Color.brand.opacity(0.72) : Color.primary.opacity(0.18)))
             .shadow(color: .black.opacity(0.055), radius: 9, y: 3)
             .disabled(state.sample || !state.storageReady)
     }
