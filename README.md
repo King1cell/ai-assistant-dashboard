@@ -53,7 +53,7 @@ Codex는 ChatGPT, Claude Code는 Claude 구독, Gemini는 Antigravity의 Google 
 | Codex | ChatGPT 로그인과 데스크톱에 포함된 실행 도구로 요청 제출, 결과 복원, 한도 확인. 실행 중지와 같은 세션에서 이어하기 검증 |
 | Gemini | Antigravity로 직접 실행, 응답 모델과 공유 한도 확인 |
 | Meta Muse · ChatGPT Dots | 기존 대화로 보내기, 답변 받기, 원본 프로필 동기화, 선택한 Muse 소식을 Dots로 전달 |
-| Claude Duet | Mac 앱 열기, 초안 전달, 사용자가 보낸 뒤 결과 등록. [전용 창에서 Gmail 요약을 Dots로 전달](docs/handoffs.md#duet-gmail-요약) |
+| Claude Duet | Mac 앱 열기, 초안 전달, 사용자가 보낸 뒤 결과 등록. [두 앱이 닫혀 있어도 Gmail 요약을 Dots로 전달](docs/handoffs.md#duet-gmail-요약) |
 
 **중지와 복구** · 실행 중인 작업에서 **중지**를 누릅니다. **중지됨**이 표시되면 같은 담당을 선택해 **이어서**로 새 메시지를 보낼 수 있습니다. **중지 미확인**이면 작업이 계속될 수 있습니다. 답변이 누락되면 Codex는 **접수 확인**, Claude Code와 Gemini는 **기존 답변 찾기**를 사용하세요. [실제 중지와 복구 검증](docs/handoffs.md#실행-중지와-복구)
 
