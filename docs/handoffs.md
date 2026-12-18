@@ -173,12 +173,74 @@ Arena는 실제로 받은 점수표에 GPT-5.6 Sol xhigh, Opus 5 high, Gemini 4 
 권한 조건을 바꿔 직접 실시한 시험은 총 7건으로 입력 152,670, 출력 3,549가 보고됐다. 위 출시 심사 3건과 별도로 집계했다. 실제 계정 호출은 앱 실행 코드로 확인했고, 한국어와 영어 화면은 별도로 렌더링했다.
 
 
-## 다른 에이전트에서 요청할 때
+## 스킬과 MCP
+
+Codex, Claude Code, Antigravity의 Gemini에서 현재 대화를 메인으로 유지한다. 예를 들어 “이 주제를 Fable과 Neon에 각각 조사시켜 줘”라고 하면 같은 요청을 두 모델에 독립적으로 전달한다. “담당을 알아서 골라 줘”라고 하면 메인을 제외하고 사용 가능한 한 사람을 고른다. 별도 계획 모델이나 종합 모델을 실행하지 않는다.
+
+### 연결
+
+1. 앱과 CLI를 함께 빌드하고 작업할 폴더를 대시보드에 등록한다. [스킬](../.agents/skills/assistant-dashboard/SKILL.md)은 이 저장소의 Codex·Antigravity 경로와 Claude 경로에서 공유한다. 다른 프로젝트에서 쓸 경우 이 스킬을 연결하거나 아래 로컬 MCP 서버를 사용한다.
+2. 연결한 폴더 루트에서 빌드한 실행 파일의 `skill`과 `doctor`를 실행한다. `connected`가 거짓이면 다른 프로젝트 명의로 작업하지 않는다. 별도 API 키는 필요 없다.
+3. `dashboard config codex`, `dashboard config claude`, `dashboard config gemini`는 연결할 프로젝트와 실행 파일의 절대 경로를 포함한 로컬 설정을 출력한다. 설정 파일을 직접 수정하지 않는다. 출력은 개인 경로를 포함하므로 저장소에 올리지 않는다. 한 세션에서는 호출자 하나와 프로젝트 하나만 사용한다.
+
+| 클라이언트 | 표준 입출력 연결 |
+|---|---|
+| [Codex](https://developers.openai.com/codex/mcp/) | 출력의 `mcp_servers.dashboard`에 해당하는 `command`, `args`를 세션 옵션으로 지정한다. 비대화형 모드에서는 쓰기 도구 승인이 제한될 수 있다. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | 출력한 JSON을 세션의 `--mcp-config`에 전달한다. |
+| [Antigravity](https://antigravity.google/docs/mcp/?tab=cli) | [ACP 세션](https://agentclientprotocol.com/protocol/v1/session-setup)의 `session/new`에 `mcpServers` 배열로 전달한다. 항목은 `name`이 `dashboard`, `env`가 빈 배열이며 출력의 `command`, `args`를 사용한다. |
+
+서버 실행 형식은 `dashboard mcp FROM /absolute/project`다. `FROM`은 `codex`, `claude`, `gemini` 중 하나다. [MCP 표준 입출력](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)만 사용한다. 포트, 화면 공유, 컴퓨터 제어가 필요 없다. 세션별 서버 설정은 전역 로그인과 모델 설정을 유지한다. 호출자 표시는 인증 수단이 아니다. 신뢰하는 로컬 사용자 계정에서 사용한다.
+
+### 메인 대화에서 한 번 승인하기
+
+대시보드를 실행해 두고 메인 대화에서 “Fable과 Neon, 내가 연결한 Muse에게 이 주제를 각각 조사시켜 줘”처럼 요청한다. 개인 비서는 이번 요청에서 이름을 지정한 경우에만 참여한다. 원문은 연결된 기존 대화에 남는다.
+
+- `dashboard_doctor`의 `approval` 값이 `client_form`이면 [MCP 사용자 입력 양식](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation)에 프로젝트, 전체 대상과 원문이 표시된다. `이 요청만 승인`에 동의하면 각 대상에 같은 원문을 한 번씩 전송한다. 거절하거나 확인하지 않은 양식으로는 실행하지 않는다.
+- `desktop`이면 앱의 **확인 필요**에서 대기 항목을 검토한다. 직접 CLI를 사용한 경우에도 이 경로를 쓴다. 클라이언트 자체의 MCP 도구 실행 권한과 작업 도중 새로 요청되는 도구 권한은 별도다.
+- 실행 중인 앱이 비면 대기열에서 한 건씩 처리한다. 전송 전에 계정·모델·한도 또는 개인 비서의 프로필과 대화 주소를 다시 확인한다. 검증에 실패하면 자동 전송을 보류한다. 같은 번호로 원문이나 대상을 변경할 수 없다. 재조회와 재시작이 이미 보낸 작업을 반복하지 않는다.
+- 다음 동작은 `next`에 표시된다. `wait`이면 같은 번호로 조회한다. `review_in_app`이면 앱에서 확인하고 `read_result`이면 답변을 받는다. `do_not_resend`이면 다시 보내지 않는다.
+- 서버는 연결한 클라이언트가 전달한 확인 응답을 신뢰한다. 신뢰하는 클라이언트와 로컬 계정에서만 사용한다. 모델이 호출할 수 있는 별도 승인 도구는 제공하지 않는다.
+
+### 도구와 CLI
+
+| MCP 도구 | CLI | 용도 |
+|---|---|---|
+| `dashboard_doctor` | `doctor` | 프로젝트 연결과 설치 상태 |
+| `dashboard_targets` | `targets FROM` | 모델 ID·강도 및 연결된 개인 비서의 표시 이름 |
+| `dashboard_suggest` | `suggest FROM` | 구독·한도와 작업별 점수로 추천만 받기 |
+| `dashboard_dispatch` | `auto FROM UUID` | 한 명에게 자동 배분 |
+| `dashboard_batch` | `batch FROM UUID TARGET...` | 같은 요청을 지정한 1~3개 대상에 개별 전달 |
+| `dashboard_status` | `status UUID` | 담당·모델·단계 확인. MCP에서는 답변 본문을 제외한다. |
+| `dashboard_usage` | `usage UUID` | 작업별 토큰 및 관찰된 부가 호출 |
+| `dashboard_result` | `result UUID` 또는 `wait UUID` | 완료된 답변과 사용량 회수. MCP는 최대 40초, CLI 대기는 최대 90초다. |
+| `dashboard_cancel` | `cancel UUID` | 승인 대기 중인 요청 철회 |
+
+MCP 요청은 `id`에 UUID, `task`에 요청 원문을 넣는다. 명시적 배분의 `targets` 배열은 예를 들어 `["claude:claude-fable-5-2@high","gemini:gemini-4-neon@high"]`다. 지원 목록은 설치 상태에 따라 달라진다. 모델만 지정하면 해당 목록의 선호 강도를 사용한다. `dots`와 `muse`는 이번 요청에서 사용자가 직접 지정한 경우에만 포함한다. 기존 대화에 공유된 원문이 남는다. Duet은 수동 전송을 유지한다. 묶음 번호로 전체를 조회하거나 개별 작업 번호를 사용한다.
+
+CLI에서는 요청을 표준 입력으로 전달한다. 자동 배분은 연결된 계정의 현재 한도와 대시보드가 갱신한 점수를 사용한다. 비교할 점수가 부족하면 해당 작업의 기본 순서를 사용한다. 상대의 기본 권한과 구독을 적용하며, 제출 전 다시 확인한다. 응답을 기다리다가 끊기면 원래 번호로 조회한다. 새 번호를 만들어 재시도하지 않는다. 자식 작업의 재위임을 차단한다.
+
+사용량은 담당 모델이 보고한 수치다. 입력·출력 합계와 캐시 읽기·쓰기, 추론 항목을 구분한다. 미보고 항목은 미확인이다. 호출한 메인 대화의 토큰은 담당 작업의 사용량에 포함되지 않는다. 옵시디언 부가 호출은 대시보드가 연결 관계를 확인한 기록만 집계한다.
+
+### 세 클라이언트 실측
+
+2026-12-19에 프로젝트 내부의 별도 폴더와 DB에서 실제 클라이언트를 실행했다. 세션별 MCP 연결을 사용했다. 검증용 실행기는 사전에 정한 요청 번호, 호출자, 프로젝트, 원문과 일치하는 세 건만 대시보드의 검토·전송 경로로 보냈다. 화면 캡처와 컴퓨터 제어는 사용하지 않았다.
+
+| 메인 → 담당 | 작업 | 결과 | 입력 | 출력 | 캐시 읽기 | 캐시 쓰기 |
+|---|---|---|---:|---:|---:|---:|
+| Codex → Claude Fable 5.2 xhigh | Swift 배열 필터 | `2` | 2 | 3 | 13,481 | 24,183 |
+| Claude Code → Gemini 4 Neon high | 금의 원소 기호 | `Au` | 16,265 | 44 | 0 | 0 |
+| Antigravity → GPT-6.2 Astra xhigh | Python 합계 | `15` | 24,069 | 5 | 0 | 0 |
+
+세 호출자 모두 진행 상태, 답변, 사용량을 원래 세션에서 읽었다. Codex 비대화형 승인과 Antigravity 최초 등록은 첫 시도에 완료되지 않았다. 각각 작업이 등록되지 않았음을 확인한 뒤 Codex는 검증용 단일 요청만 허용하고 Antigravity는 세션별 프로세스를 사용했다. 같은 번호로 다시 조회한 후에도 담당 작업은 총 세 건이었다. 별도로 두 모델과 모의 개인 비서를 한 묶음으로 등록하고 승인 전 철회했다. 개인 비서의 실제 대화에는 보내지 않았다.
+
+위 세 건은 실행 경로 검증이다. 메인 승인 검증은 따로 진행했다. 설치된 Codex 앱 서버와 Claude Code는 MCP 초기 연결에서 양식 지원을 알렸다. Codex 앱 서버가 보낸 양식에 검증 프로그램이 응답하자 모의 모델 두 개가 각각 한 번씩 작업했다. 동일 요청을 다시 등록해도 양식은 총 한 번이었고, 초안은 유지됐다. 별도 검증에서는 원문·대상 변경과 임의 승인 인자를 차단했고 거절한 요청은 실행하지 않았다. 두 실제 모델과 모의 비서를 지정한 경우에는 전송 전 확인까지만 진행했다. Antigravity는 빈 세션에서 양식 지원 여부를 확인하지 못했다. 세 클라이언트의 실제 대화에서 사용자가 직접 양식을 누르는 과정은 검증하지 않았다.
+
+## CLI로 직접 요청할 때
 
 이 저장소에 [assistant-dashboard 스킬](../.agents/skills/assistant-dashboard/SKILL.md)을 넣었다. Claude용 프로젝트 경로는 같은 파일을 가리킨다. 전역 설정은 바꾸지 않는다. 다른 폴더에서 사용하려면 해당 폴더를 앱에 연결하고 에이전트에 이 스킬과 실행 파일의 위치를 알려 준다.
 
 1. 요청자가 연결한 프로젝트 루트에서 `dashboard doctor`로 연결을 확인한다. `dashboard suggest`는 표준 입력의 요청에 대해 설치 여부, 앱에서 마지막으로 확인한 한도 소진 상태와 키워드로 담당 한 명을 추천한다.
-2. `dashboard submit FROM TO UUID [GROUP_UUID]`에 요청을 표준 입력으로 준다. 출처는 `claude` 또는 `codex`다. 대상은 다른 한 비서이며 Gemini는 `gemini`로 표기한다. 사용자가 여러 대상을 지정하면 단계별 번호는 다르게, 묶음 번호는 같게 한다.
+2. `dashboard submit FROM TO UUID [GROUP_UUID]`에 요청을 표준 입력으로 준다. 출처는 Claude Code, Codex, Antigravity의 Gemini 중 하나다. 대상은 다른 한 비서이며 Gemini는 `gemini`로 표기한다. 사용자가 여러 대상을 지정하면 단계별 번호는 다르게, 묶음 번호는 같게 한다.
 3. 앱 **확인 필요 → 요청 검토**에서 폴더·대상·본문을 확인한다. 검토 중 요청 내용을 변경할 수 없다. 실행 조건을 확인한 뒤 한 번 승인하거나 거절한다.
 4. 원래 대화에서 `dashboard status UUID` 또는 `dashboard wait UUID`로 답변을 읽는다. 대기는 90초까지다. 미완료이면 같은 번호를 다시 조회한다. `dashboard cancel UUID`는 승인 대기 요청만 철회한다. 실행 중에는 앱에서 중지를 요청한다.
 

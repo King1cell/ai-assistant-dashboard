@@ -49,7 +49,7 @@ The dashboard shows remaining five-hour, weekly and model-specific allowances fr
 
 Local SQLite data lives under `.codex/work/DashboardData/`. The app retains external session metadata for 30 days. Turn off observation or clear external history per folder under **Manage projects**. Requests and results saved through the app can be deleted separately. Keep this unencrypted database private.
 
-[The project skill](.agents/skills/assistant-dashboard/SKILL.md) lets Claude Code and Codex propose a task for each other or Gemini. Review the exact request under **Needs attention**. Retrieve the result from the original conversation. Quit the previous app before rebuilding the app and CLI together. Only one direct assignment runs at a time. There are no automatic retries.
+The [project skill](.agents/skills/assistant-dashboard/SKILL.md) and [local MCP server](docs/handoffs.md#스킬과-mcp) let Codex, Claude Code and Antigravity delegate to one automatic worker or up to three named recipients. Check progress, reported usage and results in the original session without screen sharing. In a client that supports MCP forms, confirm the project, recipients and exact task once in the main conversation. Keep the app running. For other clients and direct CLI requests, review pending items under **Needs attention**. Quit the previous app before rebuilding the app and CLI together. Only one direct assignment runs at a time. There are no automatic retries.
 
 An animated ring marks active assistants. **Assistant settings** stores names, pictures, instructions and links locally. **Usage → Auxiliary** separates recognised Obsidian logging sessions. Recommendations use cached scores and local rules. Unattended routing and weekly scheduling are planned.
 
