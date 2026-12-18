@@ -52,6 +52,7 @@ enum Screen: Equatable {
     var scrollRequest = 0
     var showInspector = true
     private(set) var gemini = [Limit]()
+    private var claude = [Limit]()
     private(set) var checking = false
     private(set) var historyErrors = Set<String>()
     private(set) var scanning = false
@@ -391,6 +392,21 @@ enum Screen: Equatable {
         } catch { storageError() }
     }
 
+    func limits(for agent: Assistant) -> [Limit] {
+        switch agent {
+        case .codex: (inspection ?? lastCheck)?.limits ?? []
+        case .claude: claude
+        case .gemini: gemini
+        default: []
+        }
+    }
+
+    func updateClaudeQuota(_ limits: [Limit]) {
+        claude = limits
+        workspace.recordQuota(limits, for: .claude)
+        do { try store?.save(workspace) } catch { storageError() }
+    }
+
     // Query just the current context. Adding folders never fans out into provider sessions.
     func refresh() async {
         guard !sample, !checking, prepared == nil, let path = contextPath, let store else { return }
@@ -398,6 +414,9 @@ enum Screen: Equatable {
         defer { checking = false }
         let folder = URL(fileURLWithPath: path)
         let quota = Task.detached(priority: .utility) { (try? Limit.gemini(folder: folder)) ?? [] }
+        let claudeQuota = Task.detached(priority: .utility) {
+            (try? CommandReview.checkAccount(.claude, at: folder).limits) ?? []
+        }
         await scan()
         var snapshot = Inspection()
         do {
@@ -408,6 +427,8 @@ enum Screen: Equatable {
         inspections[path] = snapshot
         lastCheck = snapshot
         gemini = await quota.value
+        claude = await claudeQuota.value
+        workspace.recordQuota(claude, for: .claude)
         workspace.recordQuota(snapshot.limits, for: .codex, blocked: snapshot.exhausted)
         workspace.recordQuota(gemini, for: .gemini)
         workspace.lookups += 1
@@ -521,6 +542,15 @@ enum Screen: Equatable {
         } catch { notice = tr("요청 상태가 바뀌었어요.", "Request changed.") }
     }
 
+    func reviewCommand(_ agent: Assistant, at folder: URL) async throws -> CommandReview {
+        let account = try await Task.detached { try CommandReview.checkAccount(agent, at: folder) }.value
+        if agent == .claude {
+            updateClaudeQuota(account.limits)
+            guard !workspace.exhausted(.claude) else { throw SubscriptionIssue.exhausted }
+        }
+        return account.review
+    }
+
     func review() async {
         guard composing, !checking, let path = draftPath, workspace.includes(path), active == nil,
               prepared == nil, draft.valid, !draft.assistant.personal else { return }
@@ -534,9 +564,7 @@ enum Screen: Equatable {
         do {
             if draft.assistant != .codex {
                 let agent = draft.assistant
-                let snapshot = try await Task.detached {
-                    try CommandReview.inspect(agent, at: URL(fileURLWithPath: path))
-                }.value
+                let snapshot = try await reviewCommand(agent, at: URL(fileURLWithPath: path))
                 guard composing, draft.assistant == agent, draftPath == path else { return }
                 commandReview = snapshot
                 return

@@ -2,7 +2,10 @@ import SwiftUI
 
 extension Limit {
     var window: String {
-        if minutes == 10080 { return tr("주간", "Weekly") }
+        if let scope { return scope + tr(" 주간", " weekly") }
+        if minutes == 10080 {
+            return assistant == .claude ? tr("전체 주간", "Weekly (all)") : tr("주간", "Weekly")
+        }
         if minutes % 60 == 0 { return tr("\(minutes / 60)시간", "\(minutes / 60)h") }
         return tr("\(minutes)분", "\(minutes)m")
     }
@@ -10,7 +13,9 @@ extension Limit {
         if let resets, resets <= Date() { return tr("다시 확인", "Refresh") }
         return "\(remaining)%"
     }
-    var summary: String { window + " " + available }
+    var summary: String {
+        (window + " " + available).replacingOccurrences(of: " ", with: "\u{00a0}")
+    }
 }
 
 struct UsageView: View {
@@ -33,13 +38,13 @@ struct UsageView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(assistant.id).font(.system(size: 15, weight: .semibold))
                             Text(source(assistant)).foregroundStyle(Color.quiet)
-                            let limits = assistant == .codex ? (state.lastCheck ?? state.inspection)?.limits ?? [] : assistant == .gemini ? state.gemini : []
+                            let limits = state.limits(for: assistant)
                             if limits.isEmpty {
                                 Text(unavailable(assistant)).foregroundStyle(Color.quiet)
                             } else {
                                 ForEach(limits) { limit in
                                     HStack(spacing: 16) {
-                                        Text(limit.window).frame(width: 72, alignment: .leading)
+                                        Text(limit.window).frame(minWidth: 72, alignment: .leading)
                                         Text(limit.available).font(.headline).monospacedDigit().foregroundStyle(Color.brand)
                                         Spacer()
                                         if let date = limit.resets {
@@ -74,7 +79,10 @@ struct UsageView: View {
         case .gemini:
             return LocalTool.antigravity == nil ? tr("Antigravity 연결 안 됨", "Antigravity not connected")
                 : tr("한도 응답 없음 · Antigravity 확인", "No quota reported · Check Antigravity")
-        default: return tr("세션에서 확인 불가", "Unavailable in session logs")
+        case .claude:
+            return LocalTool.claude == nil ? tr("Claude Code 연결 안 됨", "Claude Code not connected")
+                : tr("한도 미확인 · Claude Code에서 /usage 확인", "Quota unavailable · Check /usage in Claude Code")
+        default: return tr("미확인", "Unknown")
         }
     }
 
@@ -82,7 +90,8 @@ struct UsageView: View {
         switch assistant {
         case .codex: tr("Codex 데스크톱 · 계정 한도", "Codex desktop · Account limits")
         case .gemini: tr("Antigravity · Gemini 모델 공유", "Antigravity · Shared across Gemini models")
-        default: tr("Claude Code · 로컬 세션", "Claude Code · Local sessions")
+        case .claude: tr("Claude Code · 구독 한도", "Claude Code · Plan limits")
+        default: ""
         }
     }
 }

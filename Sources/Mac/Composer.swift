@@ -236,8 +236,7 @@ struct Composer: View {
             InfoLine(tr("모델", "Model"), profile.model + " · " + profile.effort)
             InfoLine(tr("권한", "Access"), profile.access + " · " + profile.approvals)
         }
-        let limits = state.draft.assistant == .codex ? state.inspection?.limits ?? [] :
-            state.draft.assistant == .gemini ? state.gemini : []
+        let limits = state.limits(for: state.draft.assistant)
         InfoLine(tr("남은 한도", "Remaining quota"), limits.isEmpty ? tr("미확인 · 직접 승인 필요", "Unknown · Confirm manually") :
                     limits.map(\.summary).joined(separator: " · "))
     }
@@ -249,9 +248,9 @@ struct InfoLine: View {
     init(_ name: String, _ value: String) { self.name = name; self.value = value }
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 20) {
-            Text(name).foregroundStyle(Color.quiet)
-            Spacer(minLength: 4)
+            Text(name).foregroundStyle(Color.quiet).fixedSize()
             Text(value).monospacedDigit().multilineTextAlignment(.trailing).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }

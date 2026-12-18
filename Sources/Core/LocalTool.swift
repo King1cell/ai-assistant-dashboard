@@ -57,7 +57,8 @@ struct Limit: Identifiable, Equatable {
     var minutes: Int
     var remaining: Int
     var resets: Date?
-    var id: String { "\(assistant.id)-\(minutes)" }
+    var scope: String?
+    var id: String { "\(assistant.id)-\(minutes)" + (scope.map { "-" + $0 } ?? "") }
 
     // A quota window can appear in both the default and model-group responses.
     // Conflicting reports cannot establish an available balance. Keep an explicit exhaustion signal.
@@ -69,7 +70,7 @@ struct Limit: Identifiable, Equatable {
             }
             guard let first = group.first, group.allSatisfy({ $0 == first }) else { return nil }
             return first
-        }.sorted { $0.minutes < $1.minutes }
+        }.sorted { ($0.minutes, $0.scope ?? "") < ($1.minutes, $1.scope ?? "") }
     }
 
     static func codex(_ data: Object) -> [Limit] {

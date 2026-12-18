@@ -134,8 +134,7 @@ struct ChatInspector: View {
                 }
             }
             ForEach([Assistant.codex, .gemini, .claude]) { agent in
-                let limits = agent == .codex ? (state.inspection ?? state.lastCheck)?.limits ?? [] :
-                    agent == .gemini ? state.gemini : []
+                let limits = state.limits(for: agent)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 7) {
                         Image(systemName: agent.symbol).frame(width: 16)

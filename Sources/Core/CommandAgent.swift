@@ -12,11 +12,13 @@ struct CommandReview: Equatable {
     var commandWildcard = false
 
     static func inspect(_ assistant: Assistant, at folder: URL) throws -> Self {
-        try checkAccount(assistant, at: folder).review
+        // Recheck identity at send without repeating the quota command from review.
+        try checkAccount(assistant, at: folder, includeClaudeQuota: false).review
     }
 
     // Quota percentages can change between review and send. Compare the identity and policy only.
-    static func checkAccount(_ assistant: Assistant, at folder: URL) throws -> (review: Self, limits: [Limit]) {
+    static func checkAccount(_ assistant: Assistant, at folder: URL,
+                             includeClaudeQuota: Bool = true) throws -> (review: Self, limits: [Limit]) {
         try PlanAccess.checkEnvironment(assistant)
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch assistant {
@@ -43,7 +45,8 @@ struct CommandReview: Equatable {
             model = ProcessInfo.processInfo.environment["ANTHROPIC_MODEL"] ?? model
             let review = Self(assistant: assistant, folder: folder, executable: url, model: model ?? "Claude Code",
                               effort: effort, settings: Data(hash.finalize()), subscription: subscription)
-            return (review, [])
+            let limits = includeClaudeQuota ? claudeQuota(url, at: folder) : []
+            return (review, limits)
         case .gemini:
             guard let url = LocalTool.antigravity else { throw DashboardError.connection }
             // A pre-authorized command may never reach the ACP permission handler.
@@ -78,6 +81,14 @@ struct CommandReview: Equatable {
             return (review, limits)
         default: throw DashboardError.blocked
         }
+    }
+
+    // Only the built-in /usage command runs in safe mode. Normal turns keep the user's tools and hooks.
+    private static func claudeQuota(_ url: URL, at folder: URL) -> [Limit] {
+        let args = ["-p", "--max-turns", "0", "--no-session-persistence", "--safe-mode",
+                    "--strict-mcp-config", "--tools", "", "--output-format", "stream-json", "--verbose", "/usage"]
+        guard let output = try? run(url, args, at: folder), output.status == 0 else { return [] }
+        return Limit.claude(output.data)
     }
 
     private static func query(_ url: URL, _ arguments: [String], at folder: URL, loginStatus: Bool = false) throws -> Object {

@@ -24,10 +24,12 @@ struct Workspace: Codable {
     }
 
     mutating func recordQuota(_ limits: [Limit], for agent: Assistant, blocked: Bool = false) {
-        let deadlines = limits.filter { $0.remaining == 0 }.map { $0.resets ?? Date.distantFuture }
+        // A model or product can be out of quota while the rest of the account is usable.
+        let shared = limits.filter { $0.scope == nil }
+        let deadlines = shared.filter { $0.remaining == 0 }.map { $0.resets ?? Date.distantFuture }
         if !deadlines.isEmpty || blocked {
             blockedUntil[agent.id] = deadlines.max() ?? .distantFuture
-        } else if !limits.isEmpty {
+        } else if !shared.isEmpty {
             blockedUntil.removeValue(forKey: agent.id)
         }
     }

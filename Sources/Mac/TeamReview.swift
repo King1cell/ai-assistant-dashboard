@@ -67,7 +67,7 @@ import Observation
                         engine = .codex(client, profile)
                     } catch { client.close(); throw error }
                 } else {
-                    let review = try await Task.detached { try CommandReview.inspect(job.assistant, at: folder) }.value
+                    let review = try await app.reviewCommand(job.assistant, at: folder)
                     engine = .command(review)
                 }
                 guard !closed, !Task.isCancelled else { engine.close(); return }

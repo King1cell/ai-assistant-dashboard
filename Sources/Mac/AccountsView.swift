@@ -95,6 +95,7 @@ struct AccountsView: View {
     private func refresh() async {
         guard let path = state.contextPath else { return }
         await accounts.refresh(folder: URL(fileURLWithPath: path))
+        state.updateClaudeQuota(accounts.limits[.claude] ?? [])
     }
 
     private func start(_ agent: Assistant) {
