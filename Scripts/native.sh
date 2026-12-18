@@ -30,6 +30,7 @@ case "${1:-}" in
         cp Scripts/Info.plist "$app/Contents/Info.plist"
         codesign --force --sign - "$app"
         codesign --verify --strict "$app"
+        touch "$app"
         echo "$app"
         ;;
     *) echo "Usage: $0 build|check [--legacy-driver]" >&2; exit 2 ;;

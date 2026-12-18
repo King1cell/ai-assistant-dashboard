@@ -41,8 +41,8 @@ struct ChatView: View {
     private var welcome: some View {
         VStack(spacing: 17) {
             Spacer()
-            Image(systemName: "bubble.left.and.text.bubble.right")
-                .font(.system(size: 34, weight: .regular)).foregroundStyle(Color.brand)
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable().frame(width: 68, height: 68).accessibilityHidden(true)
             Text(state.storageReady || state.sample ? tr("무엇을 도와드릴까요?", "How can I help?") :
                     tr("대화 불러오는 중", "Loading chats")).font(.system(size: 25, weight: .semibold))
             HStack(spacing: 9) {

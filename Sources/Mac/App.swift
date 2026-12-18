@@ -59,6 +59,11 @@ struct RootView: View {
                 state.notice = tr("빌드한 프로젝트 폴더에서 실행해 주세요.", "Run the app from the build folder.")
                 return
             }
+            // Launch Services can still return the previous icon after an in-place rebuild.
+            if let file = Bundle.main.url(forResource: "Dashboard", withExtension: "icns"),
+               let icon = NSImage(contentsOf: file) {
+                NSApp.applicationIconImage = icon
+            }
             await state.openStorage(at: work.appendingPathComponent("DashboardData"))
             await state.refresh()
             var nextCheck = Date()
