@@ -75,22 +75,31 @@ struct CommandReview: Equatable {
         current.terminate()
     }
 
-    func submit(_ draft: Job, text: String, expected: CommandReview, save: (Job) throws -> Void) async throws {
+    func submit(_ draft: Job, text: String, expected: CommandReview,
+                resuming prior: Job? = nil, save: (Job) throws -> Void) async throws {
         let folder = URL(fileURLWithPath: draft.project)
         let check = try await Task.detached { try CommandReview.inspect(draft.assistant, at: folder) }.value
         guard current == nil, expected == check else { throw DashboardError.changed }
 
         var job = draft
+        guard check.assistant == draft.assistant else { throw DashboardError.changed }
+        if let prior {
+            guard prior.project == draft.project, prior.chatID == draft.chatID, prior.assistant == draft.assistant,
+                  !prior.external, prior.stage == .finished, let id = prior.thread, UUID(uuidString: id) != nil
+            else { throw DashboardError.blocked }
+            job.resumed = true
+        }
         let claude = job.assistant == .claude
         let payload: Data
         let args: [String]
         if claude {
-            let session = UUID().uuidString.lowercased()
+            let session = prior?.thread?.lowercased() ?? UUID().uuidString.lowercased()
             job.thread = session
-            args = ["-p", "--output-format", "json", "--session-id", session, "--permission-prompts", "none"]
+            args = ["-p", "--output-format", "json", prior == nil ? "--session-id" : "--resume", session, "--permission-prompts", "none"]
             payload = Data(text.utf8)
         } else {
             args = ["--input-format", "stream-json", "--output-format", "stream-json", "--model", check.model]
+                + (prior?.thread.map { ["--conversation", $0] } ?? [])
             payload = try JSONSerialization.data(withJSONObject: ["event": "user", "message": ["content": text]]) + Data([10])
         }
         job.profile = [claude ? "Claude Code" : "Antigravity", check.model, check.effort]
@@ -153,6 +162,10 @@ struct CommandReview: Equatable {
                 job.result = result.text("response")
                 Self.setUsage(&job, result.object("usage"))
                 job.stage = result.text("status") == "SUCCESS" && job.result?.isEmpty == false ? .finished : .failed
+            }
+            if let prior, job.thread != prior.thread {
+                job.stage = .uncertain
+                job.result = nil
             }
         } else { job.stage = .uncertain }
         try save(job)

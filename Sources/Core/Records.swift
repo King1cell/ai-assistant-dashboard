@@ -47,6 +47,11 @@ struct Job: Identifiable, Codable, Equatable {
     var delegation: Delegation?
     var auxiliary: Auxiliary?
     var historyVersion: Int?
+    var conversation: String?
+    var created: Date?
+    var automatic: Bool?
+    var resumed: Bool?
+    var sessionUsage: Usage?
     var external: Bool { cursor != nil }
     var resumable: Bool { !external && assistant == .codex && (stage.active || stage == .uncertain) }
     var displayedStage: Stage {

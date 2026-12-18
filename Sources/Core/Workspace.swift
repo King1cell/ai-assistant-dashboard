@@ -13,6 +13,7 @@ struct Workspace: Codable {
     private(set) var projects: [Project] = []
     private(set) var folder: String?
     private var cleared: [String: Date] = [:]
+    var lastChats: [String: String] = [:]
     var lookups = 0
     var submissions = 0
 
@@ -23,7 +24,7 @@ struct Workspace: Codable {
         }
     }
 
-    private enum CodingKeys: String, CodingKey { case projects, folder, lookups, submissions, cleared }
+    private enum CodingKeys: String, CodingKey { case projects, folder, lookups, submissions, cleared, lastChats }
     private enum LegacyKeys: String, CodingKey { case observing, since }
 
     init(from decoder: Decoder) throws {
@@ -31,6 +32,7 @@ struct Workspace: Codable {
         folder = try data.decodeIfPresent(String.self, forKey: .folder)
         lookups = try data.decodeIfPresent(Int.self, forKey: .lookups) ?? 0
         submissions = try data.decodeIfPresent(Int.self, forKey: .submissions) ?? 0
+        lastChats = try data.decodeIfPresent([String: String].self, forKey: .lastChats) ?? [:]
         cleared = try data.decodeIfPresent([String: Date].self, forKey: .cleared) ?? [:]
         if let saved = try data.decodeIfPresent([Project].self, forKey: .projects) {
             projects = saved

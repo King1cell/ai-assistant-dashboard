@@ -57,6 +57,7 @@ struct Permission {
     private var reviewed: Profile?
     private var approvedSettings: Data?
     private var submitted = false
+    private var previous: Job?
 
     private func snapshot() async throws -> (Inspection, Object, Data) {
         let account = try await rpc.request("account/read", [:]).object("account")
@@ -76,12 +77,25 @@ struct Permission {
     }
 
     // One thread for the review and send steps. Inherit all effective settings.
-    func prepare() async throws -> Inspection {
+    func prepare(resuming prior: Job? = nil) async throws -> Inspection {
         guard threadID.isEmpty else { throw DashboardError.blocked }
         try await rpc.initialize()
         let (snapshot, account, fingerprint) = try await snapshot()
         guard account.text("type") == "chatgpt", !snapshot.exhausted else { throw DashboardError.blocked }
-        let response = try await rpc.request("thread/start", ["cwd": folder.path])
+        let response: Object
+        if let prior {
+            guard prior.project == folder.path, prior.assistant == .codex, !prior.external,
+                  prior.stage == .finished, let thread = prior.thread, let turn = prior.turn else {
+                throw DashboardError.blocked
+            }
+            response = try await rpc.request("thread/resume", ["threadId": thread, "cwd": folder.path])
+            let restored = response.object("thread")
+            guard restored.text("id") == thread, restored.text("cwd") == folder.path,
+                  restored.objects("turns").last?.text("id") == turn else { throw DashboardError.changed }
+            previous = prior
+        } else {
+            response = try await rpc.request("thread/start", ["cwd": folder.path])
+        }
         guard let id = response.object("thread").text("id") else { throw DashboardError.connection }
         threadID = id
         var info = snapshot
@@ -97,7 +111,10 @@ struct Permission {
         let response = try await rpc.request("thread/read", ["threadId": thread, "includeTurns": true]).object("thread")
         let candidates = response.objects("turns")
         guard response.text("id") == thread, response.text("cwd") == saved.project,
-              let turn = candidates.first(where: { $0.text("id") == saved.turn || (saved.turn == nil && candidates.count == 1) })
+              let turn = candidates.first(where: { item in
+                  if let id = saved.turn { return item.text("id") == id }
+                  return saved.resumed != true && candidates.count == 1
+              })
         else { return saved }
         var job = saved
         job.turn = turn.text("id")
@@ -107,6 +124,7 @@ struct Permission {
 
     func submit(_ draft: Job, text: String, expected: Profile, save: (Job, Permission?) throws -> Void) async throws {
         guard !submitted, !threadID.isEmpty, reviewed == expected, draft.assistant == .codex else { throw DashboardError.blocked }
+        if let previous, previous.chatID != draft.chatID { throw DashboardError.changed }
         submitted = true
         let (live, _, fingerprint) = try await snapshot()
         guard fingerprint == approvedSettings, !live.exhausted, folder.path == draft.project
@@ -115,6 +133,7 @@ struct Permission {
         job.profile = expected.summary
         job.model = expected.model
         job.thread = threadID
+        job.resumed = previous != nil
         try save(job, nil) // This commit must succeed before the only turn/start.
         let input: [Object] = [["type": "text", "text": text]]
         let turn = try await rpc.request("turn/start", ["threadId": threadID, "input": input]).object("turn")
@@ -157,7 +176,11 @@ struct Permission {
             case "thread/tokenUsage/updated" where params.text("turnId") == id:
                 let usage = params.object("tokenUsage").object("total")
                 if let input = usage["inputTokens"] as? Int, let output = usage["outputTokens"] as? Int {
-                    job.usage = Usage(input: input, output: output, cached: usage["cachedInputTokens"] as? Int)
+                    let total = Usage(input: input, output: output, cached: usage["cachedInputTokens"] as? Int,
+                                      cacheWrite: usage["cacheWriteInputTokens"] as? Int,
+                                      thinking: usage["reasoningOutputTokens"] as? Int)
+                    job.sessionUsage = total
+                    job.usage = previous == nil ? total : total.since(previous?.sessionUsage ?? previous?.usage)
                     job.stage = stopRequested ? .stopping : permission == nil ? .running : .approval
                     try save(job, permission)
                 }
@@ -190,6 +213,7 @@ struct Permission {
     }
 
     private func finish(_ job: inout Job, turn: Object) {
+        job.updated = Date()
         switch turn.text("status") {
         case "completed":
             let answer = turn.objects("items").last { $0.text("type") == "agentMessage" && $0.text("phase") != "commentary" }

@@ -15,15 +15,38 @@ extension Assistant {
         }
     }
 
-    static func recommended(for text: String, among candidates: [Assistant]) -> Assistant? {
+    static func recommended(for text: String, among candidates: [Assistant], previous: Assistant? = nil) -> Assistant? {
+        WorkKind(text).priority(previous: previous).first(where: candidates.contains)
+    }
+}
+
+enum WorkKind {
+    case research, writing, coding, followUp
+
+    init(_ text: String) {
         let request = text.lowercased()
-        let choices: [Assistant]
-        if ["조사", "검색", "출처", "research", "search"].contains(where: request.contains) {
-            choices = [.gemini, .claude, .codex]
-        } else if ["문장", "문서", "요약", "검토", "review", "summar"].contains(where: request.contains) {
-            choices = [.claude, .codex, .gemini]
-        } else { choices = [.codex, .claude, .gemini] }
-        return choices.first(where: candidates.contains)
+        func matches(_ terms: [String]) -> Bool { terms.contains(where: request.contains) }
+        if matches(["조사", "검색", "출처", "리서치", "research", "search", "sources"]) {
+            self = .research
+        } else if matches(["검토", "요약", "리뷰", "번역", "다듬", "review", "summar", "translate"]) {
+            self = .writing
+        } else if matches(["구현", "개발", "코드", "버그", "테스트", "implement", "code", "fix", "test"]) {
+            self = .coding
+        } else if matches(["문장", "문서", "작성", "정리", "write", "draft", "document"]) {
+            self = .writing
+        } else { self = .followUp }
+    }
+
+    func priority(previous: Assistant?) -> [Assistant] {
+        switch self {
+        case .research: return [.gemini, .claude, .codex]
+        case .writing: return [.claude, .codex, .gemini]
+        case .coding: return [.codex, .claude, .gemini]
+        case .followUp:
+            let agents: [Assistant] = [.codex, .claude, .gemini]
+            guard let previous, agents.contains(previous) else { return agents }
+            return [previous] + agents.filter { $0 != previous }
+        }
     }
 }
 

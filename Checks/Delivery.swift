@@ -17,8 +17,9 @@ import Foundation
         case "account/read": return ["account": ["type": "chatgpt"]]
         case "account/rateLimits/read": return [:]
         case "config/read": return ["config": ["model": model]]
-        case "thread/start":
-            return ["thread": ["id": "example-thread"], "model": model, "reasoningEffort": "high",
+        case "thread/start", "thread/resume":
+            let turns = method == "thread/start" ? [] : [["id": "example-turn"]]
+            return ["thread": ["id": "example-thread", "cwd": folder.path, "turns": turns], "model": model, "reasoningEffort": "high",
                     "cwd": folder.path, "modelProvider": "openai", "approvalPolicy": "on-request",
                     "sandbox": ["type": "readOnly"]]
         case "turn/start": throw DashboardError.noReply
@@ -66,5 +67,22 @@ extension DemoChecks {
         try require(try reopened.jobs().count == 1 && recovered.stage == .finished && recovered.result == "Agenda",
                     "R03 original turn recovered after disconnection")
         try require(endpoint.requests.filter { $0 == "turn/start" }.count == 1, "R03 no resubmission")
+
+        let followUp = Codex(folder: project, rpc: endpoint)
+        let second = Job(project: project.path, assistant: .codex, stage: .sending,
+                         request: "More", conversation: recovered.chatID)
+        guard let settings = try await followUp.prepare(resuming: recovered).profile else {
+            throw Failure.unmet("R19 missing session")
+        }
+        var receipt = second
+        do {
+            try await followUp.submit(second, text: "More", expected: settings) { job, _ in receipt = job }
+            throw Failure.unmet("R19 unexpected acknowledgement")
+        } catch DashboardError.noReply {}
+        let unknown = try await Codex(folder: project, rpc: endpoint).recover(receipt)
+        try require(endpoint.requests.filter { $0 == "thread/resume" }.count == 1 &&
+                    endpoint.requests.filter { $0 == "turn/start" }.count == 2 &&
+                    unknown.result == nil && unknown.turn == nil,
+                    "R19 a lost follow-up receipt cannot match the preceding reply")
     }
 }

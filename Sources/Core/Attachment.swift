@@ -23,6 +23,8 @@ struct Attachment {
 
 struct Draft {
     var assistant = Assistant.codex
+    var automatic = true
+    var freshSession = false
     var request = ""
     var attachment: Attachment?
     var payload: String { request + (attachment.map { "\n\n" + $0.text } ?? "") }
