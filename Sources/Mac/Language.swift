@@ -7,6 +7,7 @@ func tr(_ korean: String, _ english: String) -> String {
 extension Stage {
     var label: String {
         switch self {
+        case .requested: tr("위임 요청", "Requested")
         case .sending: tr("보내는 중", "Sending")
         case .running: tr("진행 중", "In progress")
         case .approval: tr("승인 대기", "Needs approval")
@@ -26,7 +27,7 @@ extension Stage {
         case .finished: "checkmark.circle.fill"
         case .failed, .uncertain: "exclamationmark.circle"
         case .unknown: "questionmark.circle"
-        case .approval: "hand.raised"
+        case .approval, .requested: "hand.raised"
         case .stopped, .stopping: "stop.circle"
         case .prepared, .delivered: "paperplane"
         default: "clock"
@@ -37,7 +38,7 @@ extension Stage {
         switch self {
         case .finished: .brand
         case .failed: .red
-        case .uncertain, .approval, .prepared: .warning
+        case .uncertain, .approval, .prepared, .requested: .warning
         case .running, .sending, .delivered: .blue
         default: .secondary
         }
@@ -46,11 +47,14 @@ extension Stage {
 
 extension Job {
     var title: String {
+        if auxiliary != nil { return tr("옵시디언 기록", "Obsidian log") }
         if external { return tr("Claude Code 세션", "Claude Code session") + " · " + String((thread ?? "").prefix(6)) }
         return request?.split(separator: "\n").first.map(String.init) ?? assistant.rawValue
     }
 
     var source: String {
+        if let auxiliary { return auxiliary.source.id + tr(" · 부가 호출", " · Auxiliary") }
+        if let delegation { return delegation.from.id + tr("에서 위임", " handoff") }
         if external { return tr("터미널에서 시작", "From Terminal") }
         if assistant.manual { return tr("직접 전달", "Manual handoff") }
         return tr("앱에서 시작", "From dashboard")

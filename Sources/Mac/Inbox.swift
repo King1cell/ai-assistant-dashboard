@@ -8,18 +8,14 @@ struct Sidebar: View {
             Brand().padding(.horizontal, 8).padding(.bottom, 10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
-                    nav(.all, "square.grid.2x2", count: state.records.count)
+                    nav(.all, "square.grid.2x2", count: state.mainTasks.count)
                     nav(.attention, "bell", count: state.records.filter { $0.displayedStage.needsAttention }.count)
                     nav(.terminal, "terminal")
                     nav(.usage, "gauge.with.dots.needle.33percent")
                     Divider().padding(.vertical, 8)
                     ProjectList(state: state)
                     Divider().padding(.vertical, 8)
-                    Text(tr("비서", "Assistants")).foregroundStyle(Color.quiet)
-                        .font(.system(size: 12, weight: .medium)).padding(.horizontal, 10)
-                    ForEach(Assistant.allCases) { assistant in
-                        nav(.assistant(assistant), assistant.symbol, tint: assistant.tint)
-                    }
+                    AgentGrid(state: state)
                 }
             }
             if !state.sample {
@@ -64,10 +60,14 @@ struct Sidebar: View {
 struct Inbox: View {
     @Bindable var state: Dashboard
     @FocusState private var focused: Bool
+    private var pageTitle: String {
+        if case .assistant(let agent) = state.screen { return state.name(agent) }
+        return state.screen.title
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(state.screen == .all && state.workspace.folder != nil && !state.sample ? state.projectName : state.screen.title)
+                Text(state.screen == .all && state.workspace.folder != nil && !state.sample ? state.projectName : pageTitle)
                     .font(.system(size: 21, weight: .bold)).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button { state.compose() } label: {
@@ -107,7 +107,7 @@ struct Inbox: View {
                                     HStack(spacing: 6) {
                                         Image(systemName: job.assistant.symbol).foregroundStyle(job.assistant.tint)
                                             .accessibilityHidden(true)
-                                        Text(job.assistant.id).fontWeight(.medium)
+                                        Text(state.name(job.assistant)).fontWeight(.medium)
                                         Spacer()
                                         Text(job.updated, format: .dateTime.month().day().hour().minute())
                                             .foregroundStyle(Color.quiet).monospacedDigit()
@@ -159,7 +159,7 @@ struct EmptyDetail: View {
             Text(description).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
                 .lineSpacing(4).frame(maxWidth: 350)
             if !state.sample && state.storageReady && state.search.isEmpty && state.screen != .attention {
-                if observeOnly || state.screen == .assistant(.gemini) {
+                if observeOnly {
                     Button(tr("연결 관리", "Connections")) { state.managing = true }
                 } else {
                     HStack {
@@ -173,7 +173,7 @@ struct EmptyDetail: View {
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    var observeOnly: Bool { state.screen == .terminal || state.screen == .assistant(.claude) }
+    var observeOnly: Bool { state.screen == .terminal }
     var icon: String { observeOnly ? "terminal" : "tray" }
     var title: String {
         if !state.sample && !state.storageReady { return tr("저장소 연결 중", "Connecting storage") }
@@ -191,7 +191,7 @@ struct EmptyDetail: View {
         if !state.sample && !state.storageReady { return tr("외장 디스크 접근을 허용해 주세요.", "Allow access to the project volume.") }
         if !state.search.isEmpty { return tr("다른 키워드로 검색해 보세요.", "Try a different keyword.") }
         if state.screen == .attention { return tr("승인이 필요하면 여기에 표시돼요.", "Approval requests will appear here.") }
-        if state.screen == .assistant(.gemini) { return tr("지금은 사용량만 확인할 수 있어요.", "Only quota lookup is available.") }
+        if state.screen == .assistant(.gemini) { return tr("Antigravity로 Gemini에 작업을 맡기세요.", "Assign a Gemini task via Antigravity.") }
         if observeOnly { return tr("연결한 폴더의 Claude Code 작업을 볼 수 있어요.", "View Claude Code sessions in connected folders.") }
         if case .assistant(let a) = state.screen, a.manual {
             return tr("요청을 복사해 \(a.id)에 전달하고 결과를 붙여 넣으세요.", "Copy your request to \(a.id), then paste the result here.")

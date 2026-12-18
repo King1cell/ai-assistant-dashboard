@@ -40,6 +40,10 @@ enum Screen: Equatable {
     private(set) var scanning = false
     private(set) var permission: Permission?
     private(set) var active: String?
+    private(set) var identities: [String: Identity] = [:]
+    private(set) var commandReview: CommandReview?
+    private var command: CommandAgent?
+    private(set) var reviewing: Job?
     private var live: Codex?
     private var prepared: Codex?
     private var watcher: Task<([Job], Set<String>), Error>?
@@ -53,7 +57,13 @@ enum Screen: Equatable {
     var draft = Draft()
     var draftError: String?
     var notice: String?
-    var jobs: [Job] { workspace.visible(records) }
+    var mainTasks: [Job] { records.filter { $0.auxiliary == nil } }
+    var jobs: [Job] {
+        switch screen {
+        case .terminal, .assistant(.claude): workspace.visible(records)
+        default: workspace.visible(mainTasks)
+        }
+    }
     var activeProject: String? { records.first { $0.id == active }?.project }
     var historyError: Bool {
         workspace.folder.map(historyErrors.contains) ?? !historyErrors.isEmpty
@@ -104,11 +114,12 @@ enum Screen: Equatable {
             general = local.path
             stored.add(local.path, observing: false)
             try db.save(stored)
+            identities = try db.identities()
             workspace = stored
             store = db
             try purge()
             try db.transaction {
-                for var job in try db.jobs() where job.resumable && job.stage.active {
+                for var job in try db.jobs() where !job.external && job.stage.active {
                     job.stage = .uncertain
                     try db.save(job)
                 }
@@ -146,7 +157,10 @@ enum Screen: Equatable {
     private func load() throws {
         guard let store else { throw DashboardError.storage }
         let paths = Set(workspace.projects.map(\.path))
-        records = try store.jobs().filter { paths.contains($0.project) }
+        let rows = try store.jobs().filter { paths.contains($0.project) }
+        let own = Set(rows.filter { !$0.external && $0.assistant == .claude }.compactMap(\.thread))
+        let visible = rows.filter { !$0.external || !own.contains($0.thread ?? "") }
+        if records != visible { records = visible }
     }
 
     private func purge() throws {
@@ -238,6 +252,7 @@ enum Screen: Equatable {
         scanning = true
         defer { scanning = false }
         do {
+            if try store.otherWritersChanged() { try load() }
             if records.contains(where: { $0.external && $0.updated.timeIntervalSinceNow < -30 * 86400 }) {
                 try purge()
                 try load()
@@ -246,6 +261,7 @@ enum Screen: Equatable {
             guard !observed.isEmpty else { return }
             let start = revision
             let previous = Dictionary(grouping: records.filter(\.external), by: \.project)
+            let managed = Set(records.filter { !$0.external && $0.assistant == .claude }.compactMap(\.thread))
             let task = Task.detached(priority: .utility) {
                 let history = ClaudeHistory()
                 var changes = [Job]()
@@ -254,7 +270,7 @@ enum Screen: Equatable {
                     try Task.checkCancellation()
                     let scope = Workspace(folder: item.path, observing: true, since: item.since)
                     do {
-                        let rows = try history.changes(in: scope, previous: previous[item.path] ?? []) {
+                        let rows = try history.changes(in: scope, previous: previous[item.path] ?? [], excluding: managed) {
                             failed.insert(item.path)
                         }
                         changes.append(contentsOf: rows)
@@ -270,7 +286,10 @@ enum Screen: Equatable {
             guard start == revision else { return }
             historyErrors = failed
             if !updates.isEmpty {
-                try store.transaction { for job in updates { try store.save(job) } }
+                let known = Set(records.filter { !$0.external && $0.assistant == .claude }.compactMap(\.thread))
+                try store.transaction {
+                    for job in updates where !known.contains(job.thread ?? "") { try store.save(job) }
+                }
                 try load()
             }
         } catch is CancellationError {
@@ -305,10 +324,69 @@ enum Screen: Equatable {
         }
     }
 
+    func identity(_ assistant: Assistant) -> Identity { identities[assistant.id] ?? Identity() }
+
+    func name(_ assistant: Assistant) -> String {
+        let value = identity(assistant).name
+        return value.isEmpty ? assistant.id : value
+    }
+
+    func saveIdentity(_ identity: Identity, for assistant: Assistant) throws {
+        guard let store, assistant.manual, identity.destination(for: assistant) != nil,
+              identity.name.count <= 48, identity.instructions.utf8.count <= 32768,
+              (identity.avatar?.count ?? 0) <= 1048576 else { throw DashboardError.blocked }
+        var next = identities
+        next[assistant.id] = identity
+        try store.saveIdentities(next)
+        identities = next
+    }
+
+    var recommendation: Assistant? {
+        let options = Assistant.allCases.filter { assistant in
+            guard assistant.available else { return false }
+            if assistant == .gemini { return !gemini.contains { $0.remaining == 0 } }
+            if assistant == .codex { return inspection?.exhausted != true }
+            return true
+        }
+        return Assistant.recommended(for: draft.request, among: options)
+    }
+
+    func reviewProposal(_ job: Job) {
+        guard job.stage == .requested, job.delegation != nil, canCompose,
+              workspace.includes(job.project), let request = job.request else { return }
+        discardReview()
+        if let old = draftPath { drafts[old] = draft }
+        reviewing = job
+        draftPath = job.project
+        draft = Draft(assistant: job.assistant, request: request)
+        draftError = nil
+        composing = true
+    }
+
+    func closeComposer() {
+        discardReview()
+        if reviewing != nil {
+            reviewing = nil
+            draft = Draft()
+            draftPath = nil
+        }
+    }
+
+    func decline(_ job: Job) {
+        guard let store, job.stage == .requested else { return }
+        var stopped = job
+        stopped.stage = .stopped
+        stopped.updated = Date()
+        do {
+            try store.transaction { try store.confirm(stopped) }
+            try load()
+        } catch { notice = tr("요청 상태가 바뀌었어요.", "Request changed.") }
+    }
+
     func compose() {
         guard canCompose, let path = workspace.folder ?? general else { return }
         chooseDraft(path)
-        if case .assistant(let assistant) = screen, assistant.manual, draft.request.isEmpty {
+        if case .assistant(let assistant) = screen, draft.request.isEmpty {
             draft.assistant = assistant
         }
         composing = true
@@ -318,7 +396,7 @@ enum Screen: Equatable {
     }
 
     func chooseDraft(_ path: String) {
-        guard workspace.includes(path), active == nil else { return }
+        guard reviewing == nil, workspace.includes(path), active == nil else { return }
         discardReview()
         if let old = draftPath { drafts[old] = draft }
         draftPath = path
@@ -328,7 +406,7 @@ enum Screen: Equatable {
 
     func review() async {
         guard !checking, let path = draftPath, workspace.includes(path), active == nil,
-              prepared == nil, draft.valid, draft.assistant == .codex else { return }
+              prepared == nil, draft.valid, !draft.assistant.manual else { return }
         guard readable(path) else {
             draftError = tr("폴더를 열 수 없어요.", "Folder unavailable.")
             return
@@ -337,6 +415,15 @@ enum Screen: Equatable {
         checking = true
         defer { checking = false }
         do {
+            if draft.assistant != .codex {
+                let agent = draft.assistant
+                let snapshot = try await Task.detached {
+                    try CommandReview.inspect(agent, at: URL(fileURLWithPath: path))
+                }.value
+                guard composing, draft.assistant == agent, draftPath == path else { return }
+                commandReview = snapshot
+                return
+            }
             let client = try Codex(folder: URL(fileURLWithPath: path))
             prepared = client
             let snapshot = try await client.prepare()
@@ -345,12 +432,24 @@ enum Screen: Equatable {
             lastCheck = snapshot
         } catch {
             discardReview()
+            if draft.assistant == .gemini {
+                draftError = tr("전송 보류 · Antigravity의 Gemini 모델과 한도를 확인하세요.",
+                                "On hold · Check the Gemini model and quota in Antigravity.")
+                return
+            }
             draftError = tr("전송 보류 · 로그인과 모델, 남은 한도를 확인해 주세요.",
                             "On hold. Check your sign-in, model and quota.")
         }
     }
 
+    var reviewed: Bool {
+        if draft.assistant == .codex { return prepared != nil && inspection?.profile != nil }
+        return commandReview?.assistant == draft.assistant && commandReview?.folder.path == draftPath
+    }
+
     func discardReview() {
+        includeInstructions = false
+        commandReview = nil
         prepared?.close()
         prepared = nil
         if let draftPath { inspections[draftPath]?.profile = nil }
@@ -375,10 +474,19 @@ enum Screen: Equatable {
         }
     }
 
+    var includeInstructions = false
+    var deliveryText: String {
+        let extra = identity(draft.assistant).instructions
+        if draft.assistant.manual && includeInstructions && !extra.isEmpty {
+            return extra + "\n\n" + draft.payload
+        }
+        return draft.payload
+    }
+
     var canSubmit: Bool {
         if active != nil || !draft.valid || store == nil || !composing || draftPath == nil { return false }
         if draft.assistant.manual { return true }
-        return draft.assistant == .codex && !checking && inspection?.profile != nil && inspection?.exhausted == false
+        return !checking && reviewed && (draft.assistant != .codex || inspection?.exhausted == false)
     }
 
     func send() async {
@@ -391,28 +499,33 @@ enum Screen: Equatable {
         let draft = self.draft
         var job = Job(project: path, assistant: draft.assistant, stage: .sending,
                       request: draft.request, attachment: draft.attachment?.name)
+        if let proposal = reviewing {
+            guard proposal.request == draft.payload, proposal.assistant == draft.assistant,
+                  proposal.project == path, draft.attachment == nil else { return }
+            job = proposal
+            job.stage = .sending
+            job.updated = Date()
+        }
         do {
             if draft.assistant.manual {
                 job.stage = .prepared
-                job.request = draft.payload
+                job.request = deliveryText
                 try store.insert(job)
                 try reveal(job)
                 return
             }
-            guard let profile = inspection?.profile, let client = prepared else { return }
-            prepared = nil
             active = job.id
-            defer { live?.close(); live = nil; active = nil; permission = nil }
-            live = client
-            try await client.submit(job, text: draft.payload, expected: profile) { next, approval in
-                var record = next
-                record.updated = Date()
+            defer { live?.close(); live = nil; active = nil; permission = nil; command = nil }
+            func record(_ record: Job, _ approval: Permission?) throws {
                 if record.stage == .sending {
                     try store.transaction {
-                        try store.insert(record)
-                        workspace.submissions += 1
-                        try store.save(workspace)
+                        if record.delegation == nil { try store.insert(record) }
+                        else { try store.confirm(record) }
+                        var next = workspace
+                        next.submissions += 1
+                        try store.save(next)
                     }
+                    workspace.submissions += 1
                     try reveal(record)
                 } else {
                     try store.save(record)
@@ -420,12 +533,22 @@ enum Screen: Equatable {
                     try load()
                 }
             }
+            if let expected = commandReview {
+                let client = CommandAgent()
+                command = client
+                try await client.submit(job, text: draft.payload, expected: expected) { try record($0, nil) }
+            } else if let profile = inspection?.profile, let client = prepared {
+                prepared = nil
+                live = client
+                try await client.submit(job, text: draft.payload, expected: profile, save: record)
+            }
         } catch {
-            if var saved = records.first(where: { $0.id == job.id }) {
+            if var saved = records.first(where: { $0.id == job.id && $0.stage.active }) {
                 saved.stage = .uncertain
                 update(saved)
             } else {
                 draftError = tr("전송 보류 · 연결과 설정을 다시 확인해 주세요.", "On hold. Check the connection and settings.")
+                discardReview()
                 inspections[path] = nil
             }
         }
@@ -441,7 +564,8 @@ enum Screen: Equatable {
         selected = job.id
         composing = false
         discardReview()
-        drafts[job.project] = nil
+        if reviewing == nil { drafts[job.project] = nil }
+        reviewing = nil
         draftPath = nil
         draft = Draft()
     }
@@ -452,12 +576,19 @@ enum Screen: Equatable {
     }
 
     func remove(_ job: Job) {
-        guard !job.external, !job.resumable, job.id != active else { return }
+        guard !job.external, !job.resumable, job.stage != .requested, job.id != active else { return }
         do { try store?.remove(job.id); try load() } catch { storageError() }
     }
 
     func control(approve: Bool? = nil) {
-        guard let live, var job = records.first(where: { $0.id == active }) else { return }
+        guard var job = records.first(where: { $0.id == active }) else { return }
+        if let command, approve == nil {
+            command.stop()
+            job.stage = .stopping
+            update(job)
+            return
+        }
+        guard let live else { return }
         do {
             if let approve {
                 try live.respond(allow: approve)

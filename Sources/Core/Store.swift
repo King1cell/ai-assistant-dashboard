@@ -5,6 +5,14 @@ import SQLite3
 final class Store {
     private var db: OpaquePointer?
     private let encoder = JSONEncoder()
+    private var dataVersion: Data?
+
+    func otherWritersChanged() throws -> Bool {
+        var next: Data?
+        try run("PRAGMA data_version") { next = $0 }
+        defer { dataVersion = next }
+        return next != dataVersion
+    }
 
     init(directory: URL) throws {
         let fm = FileManager.default
@@ -18,6 +26,7 @@ final class Store {
         try run("PRAGMA trusted_schema=OFF")
         try run("PRAGMA secure_delete=ON")
         try run("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, body BLOB NOT NULL)")
+        try run("CREATE TABLE IF NOT EXISTS reserved(id TEXT PRIMARY KEY)")
         try run("CREATE TABLE IF NOT EXISTS settings(id TEXT PRIMARY KEY, body BLOB NOT NULL)")
     }
 
@@ -44,6 +53,30 @@ final class Store {
             default: throw DashboardError.storage
             }
         }
+    }
+
+    func reserve(_ id: UUID) throws {
+        try run("INSERT INTO reserved VALUES(?)", id: id.uuidString)
+    }
+
+    func job(_ id: String) throws -> Job? {
+        var found: Job?
+        try run("SELECT body FROM jobs WHERE id=?", id: id) {
+            found = try JSONDecoder().decode(Job.self, from: $0)
+        }
+        return found
+    }
+
+    func identities() throws -> [String: Identity] {
+        var results: [String: Identity] = [:]
+        try run("SELECT body FROM settings WHERE id='identities'") {
+            results = try JSONDecoder().decode([String: Identity].self, from: $0)
+        }
+        return results
+    }
+
+    func saveIdentities(_ values: [String: Identity]) throws {
+        try run("INSERT OR REPLACE INTO settings VALUES(?,?)", id: "identities", data: encoder.encode(values))
     }
 
     func workspace() throws -> Workspace {

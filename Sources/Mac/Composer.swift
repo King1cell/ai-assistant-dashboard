@@ -15,20 +15,30 @@ struct Composer: View {
                     ForEach(state.workspace.projects) { project in
                         Text(state.projectLabel(project.path)).tag(project.path)
                     }
-                }.frame(maxWidth: 285).disabled(state.checking)
+                }.frame(maxWidth: 285).disabled(state.checking || state.reviewing != nil)
             }
             if let path = state.draftPath {
                 Text(path).font(.system(size: 12)).foregroundStyle(Color.quiet)
                     .lineLimit(1).truncationMode(.middle).help(path)
             }
-            Picker(tr("담당", "Assistant"), selection: $state.draft.assistant) {
-                ForEach(Assistant.allCases.filter { $0.manual || $0 == .codex }) { agent in
-                    Text(agent.id).tag(agent)
+            HStack {
+                Picker(tr("담당", "Assistant"), selection: $state.draft.assistant) {
+                    ForEach(Assistant.allCases) { agent in
+                        Text(state.name(agent)).tag(agent)
+                    }
+                }.disabled(state.checking || state.reviewing != nil)
+                if let from = state.reviewing?.delegation?.from {
+                    Text(from.id + tr("에서 위임", " handoff")).foregroundStyle(Color.quiet)
+                } else if state.draft.valid, let agent = state.recommendation {
+                    Button(tr("추천 · ", "Suggested · ") + agent.id) { state.draft.assistant = agent }
+                        .disabled(state.checking)
+                        .help(tr("조사엔 Gemini, 문서 검토엔 Claude, 구현엔 Codex를 먼저 추천해요.",
+                                 "Prefer Gemini for research, Claude for writing and Codex for coding."))
                 }
-            }.pickerStyle(.segmented)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
-                    TextEditor(text: $state.draft.request).focused($writing).scrollContentBackground(.hidden)
+                    TextEditor(text: $state.draft.request).disabled(state.reviewing != nil).focused($writing).scrollContentBackground(.hidden)
                         .accessibilityLabel(tr("요청", "Request"))
                     if state.draft.request.isEmpty {
                         Text(tr("어떤 일을 맡길까요?", "What needs doing?")).foregroundStyle(.secondary)
@@ -36,7 +46,9 @@ struct Composer: View {
                     }
                 }.font(.system(size: 15)).frame(height: 98).padding(12)
                 HStack {
-                    if let file = state.draft.attachment {
+                    if state.reviewing != nil {
+                        Label(tr("승인한 내용만 전달", "Exact request only"), systemImage: "lock")
+                    } else if let file = state.draft.attachment {
                         Label(file.name, systemImage: "doc.text").lineLimit(1)
                         Button { state.draft.attachment = nil } label: { Image(systemName: "xmark.circle") }
                             .accessibilityLabel(tr("첨부 삭제", "Remove attachment"))
@@ -57,18 +69,28 @@ struct Composer: View {
             }.background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(writing ? Color.brand : Color.line))
             if state.draft.assistant.manual {
+                if !state.identity(state.draft.assistant).instructions.isEmpty {
+                    Toggle(tr("이 비서의 지침 포함", "Include this assistant’s instructions"), isOn: $state.includeInstructions)
+                }
                 Label(tr("요청을 복사한 뒤 해당 앱에서 직접 보내세요.", "Copy the request and send it from the assistant’s app."),
                       systemImage: "doc.on.doc").foregroundStyle(Color.quiet)
             } else {
                 HStack {
-                    Text(tr("Codex 설정", "Codex settings")).font(.headline)
+                    Text(state.draft.assistant == .gemini ? "Gemini · Antigravity" : state.draft.assistant.id).font(.headline)
                     Spacer()
                     if state.checking { ProgressView().controlSize(.small) }
-                    if state.inspection?.profile != nil {
+                    if state.reviewed {
                         Button(tr("수정", "Edit")) { state.discardReview() }
                     }
                 }
-                if let profile = state.inspection?.profile {
+                if state.draft.assistant != .codex {
+                    if let info = state.commandReview {
+                        InfoLine(tr("실행 설정", "Settings"), [info.model, info.effort].filter { !$0.isEmpty }.joined(separator: " · "))
+                    }
+                    Text(tr("기존 계정과 권한으로 실행해요. 추가 승인이 필요한 동작은 제한될 수 있어요.",
+                            "Uses your account and permissions. Actions requiring approval may be limited."))
+                        .foregroundStyle(Color.quiet)
+                } else if let profile = state.inspection?.profile {
                     VStack(spacing: 10) {
                         InfoLine(tr("모델", "Model"), profile.model + " · " + profile.effort)
                         InfoLine(tr("권한", "Access"), profile.access + " · " + profile.approvals)
@@ -100,7 +122,7 @@ struct Composer: View {
                 }
                 Spacer()
                 Button(tr("닫기", "Close")) { state.composing = false }.keyboardShortcut(.cancelAction)
-                if !state.draft.assistant.manual && state.inspection?.profile == nil {
+                if !state.draft.assistant.manual && !state.reviewed {
                     Button(tr("실행 조건 확인", "Review settings")) { Task { await state.review() } }
                         .buttonStyle(.borderedProminent).disabled(!state.draft.valid || state.checking)
                 } else {
@@ -114,12 +136,12 @@ struct Composer: View {
         .padding(25).frame(width: 585)
         .disabled(state.active != nil).interactiveDismissDisabled(state.active != nil)
         .onAppear { writing = true }
-        .onDisappear { state.discardReview() }
+        .onDisappear { state.closeComposer() }
         .onChange(of: state.draft.assistant) { _, _ in state.discardReview() }
         .sheet(isPresented: $preview) {
             VStack(alignment: .leading, spacing: 16) {
                 Text(tr("보낼 내용", "Message preview")).font(.headline)
-                ScrollView { Text(state.draft.payload).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                ScrollView { Text(state.deliveryText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                 Button(tr("닫기", "Close")) { preview = false }.keyboardShortcut(.cancelAction)
             }.padding(24).frame(width: 530, height: 420)
         }

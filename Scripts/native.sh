@@ -18,6 +18,7 @@ case "${1:-}" in
         "$work/Checks" "$work"
         ;;
     build)
+        "${compiler[@]}" Sources/Core/*.swift Sources/CLI/*.swift -o "$work/dashboard"
         app="$work/AI Assistant Dashboard.app"
         icons="$XDG_CACHE_HOME/Dashboard.iconset"
         mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"

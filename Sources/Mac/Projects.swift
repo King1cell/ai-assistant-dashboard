@@ -35,7 +35,7 @@ struct ProjectList: View {
         let selected = state.workspace.folder == path && state.screen != .usage
         let active = state.activeProject == path
         let issue = state.historyErrors.contains(path)
-        let count = state.records.filter { $0.project == path }.count
+        let count = state.mainTasks.filter { $0.project == path }.count
         return Button { state.chooseProject(path) } label: {
             HStack(spacing: 10) {
                 Image(systemName: icon).frame(width: 18)
@@ -111,7 +111,7 @@ struct ProjectSettings: View {
                 .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
             InfoLine("Codex", state.inspection?.model ?? tr("실행 전 확인", "Check before sending"))
             InfoLine("Gemini", LocalTool.antigravity == nil ? tr("연결 안 됨", "Not connected") :
-                     tr("Antigravity · 한도 조회", "Antigravity · Quota only"))
+                     tr("Antigravity", "Antigravity"))
             InfoLine("Muse · Duet · Dots", tr("직접 전달", "Manual handoff"))
             HStack {
                 if !state.workspace.includes(state.example.path) && FileManager.default.isReadableFile(atPath: state.example.path) {

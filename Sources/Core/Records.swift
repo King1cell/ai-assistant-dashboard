@@ -9,15 +9,17 @@ enum Assistant: String, Codable, CaseIterable, Identifiable {
 
 enum Stage: String, Codable {
     case sending, running, approval, stopping, stopped, finished, failed, unknown, uncertain
-    case prepared, delivered
+    case prepared, delivered, requested
     var active: Bool { [.sending, .running, .approval, .stopping].contains(self) }
-    var needsAttention: Bool { [.approval, .uncertain, .failed, .prepared].contains(self) }
+    var needsAttention: Bool { [.requested, .approval, .uncertain, .failed, .prepared].contains(self) }
 }
 
 struct Usage: Codable, Equatable {
     var input: Int
     var output: Int
     var cached: Int?
+    var cacheWrite: Int?
+    var thinking: Int?
     var total: Int { input + output }
 }
 
@@ -42,6 +44,9 @@ struct Job: Identifiable, Codable, Equatable {
     var turn: String?
     var cursor: Cursor?
     var profile: String?
+    var delegation: Delegation?
+    var auxiliary: Auxiliary?
+    var historyVersion: Int?
     var external: Bool { cursor != nil }
     var resumable: Bool { !external && assistant == .codex && (stage.active || stage == .uncertain) }
     var displayedStage: Stage {

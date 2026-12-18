@@ -23,10 +23,13 @@ enum LocalTool {
         return nil
     }
 
-    static var antigravity: URL? {
+    static var claude: URL? { binary("claude") }
+    static var antigravity: URL? { binary("agy") }
+
+    private static func binary(_ name: String) -> URL? {
         let fm = FileManager.default
-        return [fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/agy"),
-                URL(fileURLWithPath: "/opt/homebrew/bin/agy"), URL(fileURLWithPath: "/usr/local/bin/agy")]
+        return [fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/\(name)"),
+                URL(fileURLWithPath: "/opt/homebrew/bin/\(name)"), URL(fileURLWithPath: "/usr/local/bin/\(name)")]
             .first { fm.isExecutableFile(atPath: $0.path) }
     }
 
@@ -37,6 +40,7 @@ enum LocalTool {
         p.currentDirectoryURL = folder
         p.standardError = FileHandle.nullDevice
         var env = ProcessInfo.processInfo.environment
+        env["DASHBOARD_CHILD"] = "1"
         env["PATH"] = ["/usr/bin:/bin:/usr/sbin:/sbin", "/opt/homebrew/bin:/usr/local/bin",
                        FileManager.default.homeDirectoryForCurrentUser.path + "/.local/bin",
                        env["PATH"] ?? "/usr/bin"].joined(separator: ":")

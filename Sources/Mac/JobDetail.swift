@@ -9,16 +9,16 @@ struct JobDetail: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Avatar(assistant: job.assistant)
+                Avatar(assistant: job.assistant, picture: state.identity(job.assistant).avatar)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(job.assistant.id).font(.headline)
+                    Text(state.name(job.assistant)).font(.headline)
                     Text(job.source + " · " + state.projectLabel(job.project))
                         .foregroundStyle(Color.quiet).font(.system(size: 12))
                         .lineLimit(1).truncationMode(.middle).help(job.project)
                 }
                 Spacer()
                 Status(stage: job.displayedStage)
-                if !state.sample && !job.external && !job.resumable {
+                if !state.sample && !job.external && !job.resumable && job.stage != .requested && state.active != job.id {
                     Button { deleting = true } label: { Image(systemName: "trash").frame(width: 24, height: 24) }
                         .buttonStyle(.plain).foregroundStyle(Color.quiet).padding(.leading, 6)
                         .accessibilityLabel(tr("작업 삭제", "Delete task"))
@@ -42,9 +42,35 @@ struct JobDetail: View {
                                 Text(request).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
                             }
                         }
+                        if let source = job.delegation {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Label(source.from.id + " → " + job.assistant.id, systemImage: "arrow.triangle.branch")
+                                    .font(.headline)
+                                Text(tr("요청 묶음 · ", "Request group · ") + source.group.uuidString.prefix(8))
+                                    .foregroundStyle(Color.quiet)
+                                ForEach(state.records.filter { $0.id != job.id && $0.project == job.project && $0.delegation == source }) { sibling in
+                                    Button(sibling.assistant.id + " · " + sibling.stage.label) {
+                                        state.navigate(.all)
+                                        state.selected = sibling.id
+                                    }
+                                }
+                                if job.stage == .requested {
+                                    Text(tr("요청자가 표시한 출처예요. 폴더와 요청을 확인하세요.",
+                                            "The requester supplied the origin. Check the folder and message.")).foregroundStyle(Color.quiet)
+                                    HStack {
+                                        Button(tr("거절", "Decline")) { state.decline(job) }
+                                        Button(tr("요청 검토", "Review request")) { state.reviewProposal(job) }
+                                            .buttonStyle(.borderedProminent).disabled(!state.canCompose)
+                                    }
+                                }
+                            }
+                        }
                         if job.assistant.manual && job.stage != .finished { handoff.disabled(state.sample) }
                         if state.active == job.id { controls }
-                        if job.stage == .uncertain {
+                        if job.stage == .uncertain && job.assistant != .codex {
+                            Text(tr("접수 여부를 원래 앱에서 확인하세요. 다시 보내지 않았어요.",
+                                    "Check the original app for receipt. Nothing was resubmitted."))
+                        } else if job.stage == .uncertain {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text(tr("연결이 끊겼어요. 기존 요청만 다시 확인해요.",
                                         "Connection lost. Check the original request without resending."))
@@ -52,8 +78,21 @@ struct JobDetail: View {
                                     .disabled(state.checking)
                             }
                         } else if job.stage == .failed {
-                            Text(tr("작업을 마치지 못했어요. Codex에서 실행 기록을 확인해 주세요.",
-                                    "Task failed. Check the original run in Codex."))
+                            Text(tr("작업을 마치지 못했어요. 원래 앱에서 실행 기록을 확인해 주세요.",
+                                    "Task failed. Check the original run in the provider app."))
+                        }
+                        if let session = job.thread?.lowercased() {
+                            let hooks = state.records.filter {
+                                $0.auxiliary?.parent == session && $0.project == job.project && $0.auxiliary?.source == job.assistant
+                            }
+                            ForEach(hooks) { hook in
+                                Button {
+                                    state.navigate(.terminal)
+                                    state.selected = hook.id
+                                } label: {
+                                    Label(tr("부가 호출 · 옵시디언 기록", "Auxiliary · Obsidian log"), systemImage: "arrow.triangle.branch")
+                                }
+                            }
                         }
                         if let answer = job.result {
                             VStack(alignment: .leading, spacing: 16) {
@@ -69,12 +108,25 @@ struct JobDetail: View {
                     }
                     Divider()
                     VStack(alignment: .leading, spacing: 12) {
+                        if job.assistant == .gemini {
+                            InfoLine(tr("실행 도구", "Runner"), "Antigravity")
+                            if job.model == nil, let profile = job.profile {
+                                InfoLine(tr("선택 모델", "Selected model"), profile)
+                                InfoLine(tr("응답 모델", "Response model"), tr("미보고", "Unreported"))
+                            }
+                        }
                         if let model = job.model { InfoLine(tr("모델", "Model"), model) }
                         if let tokens = job.usage {
-                            Text(job.external ? tr("마지막 응답", "Latest reply") : tr("작업 사용량", "Task usage"))
+                            Text(job.auxiliary != nil ? tr("부가 호출", "Auxiliary") : job.external ? tr("마지막 응답", "Latest reply") : tr("작업 사용량", "Task usage"))
                                 .font(.headline)
                             InfoLine(tr("입력 · 출력", "Input · Output"),
                                      "\(tokens.input.formatted()) · \(tokens.output.formatted()) " + tr("토큰", "tokens"))
+                            if let thinking = tokens.thinking {
+                                InfoLine(tr("추론", "Thinking"), thinking.formatted())
+                            }
+                            if let written = tokens.cacheWrite {
+                                InfoLine(tr("캐시 쓰기", "Cache write"), written.formatted())
+                            }
                             if let cached = tokens.cached {
                                 InfoLine(tr("캐시 읽기", "Cache read"), cached.formatted())
                             }
@@ -125,7 +177,7 @@ struct JobDetail: View {
             ProgressView().controlSize(.small)
             Text(job.stage.label)
             Spacer()
-            if job.turn != nil && job.stage != .stopping {
+            if (job.turn != nil || job.assistant != .codex) && job.stage != .stopping {
                 Button(tr("중지", "Stop")) { state.control() }
             }
         }
@@ -136,8 +188,8 @@ struct JobDetail: View {
             Text(tr("\(job.assistant.id)에서 직접 보내세요.", "Send from \(job.assistant.id).")).font(.headline)
             HStack {
                 copyButton(job.request ?? "", label: tr("요청 복사", "Copy request"))
-                if job.assistant == .muse, let url = URL(string: "https://muse.ai/") {
-                    Link(tr("Muse 열기", "Open Muse"), destination: url)
+                if let url = state.identity(job.assistant).destination(for: job.assistant) {
+                    Link(tr("기존 비서 열기", "Open assistant"), destination: url)
                 }
                 if job.stage == .prepared {
                     Button(tr("보냈어요", "Mark as sent")) {

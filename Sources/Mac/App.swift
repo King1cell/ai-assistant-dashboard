@@ -81,11 +81,17 @@ struct Brand: View {
 
 struct Avatar: View {
     let assistant: Assistant
+    var picture: Data?
     var body: some View {
-        Image(systemName: assistant.symbol).font(.system(size: 16, weight: .semibold))
+        if let picture, let image = NSImage(data: picture) {
+            Image(nsImage: image).resizable().scaledToFill().frame(width: 36, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityLabel(assistant.id)
+        } else {
+            Image(systemName: assistant.symbol).font(.system(size: 16, weight: .semibold))
             .frame(width: 36, height: 36).foregroundStyle(assistant.tint)
             .background(assistant.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
             .accessibilityLabel(assistant.id)
+        }
     }
 }
 

@@ -25,6 +25,7 @@ struct UsageView: View {
                     if let date = (state.lastCheck ?? state.inspection)?.checked { Text(date, style: .time).foregroundStyle(Color.quiet) }
                     Button(tr("새로고침", "Refresh")) { Task { await state.refresh() } }.disabled(state.checking || state.sample)
                 }
+                ActivityUsage(state: state)
                 Text(tr("남은 한도", "Remaining quota")).font(.title3.bold())
                 ForEach([Assistant.codex, .gemini, .claude]) { assistant in
                     HStack(alignment: .top, spacing: 12) {
@@ -81,7 +82,76 @@ struct UsageView: View {
         switch assistant {
         case .codex: tr("Codex 데스크톱 · 계정 한도", "Codex desktop · Account limits")
         case .gemini: tr("Antigravity · Gemini 모델 공유", "Antigravity · Shared across Gemini models")
-        default: tr("Claude Code · 마지막 응답 사용량만 표시", "Claude Code · Latest reply tokens only")
+        default: tr("Claude Code · 로컬 세션", "Claude Code · Local sessions")
+        }
+    }
+}
+
+private struct ActivityUsage: View {
+    let state: Dashboard
+    @State private var extras = true
+
+    var body: some View {
+        let auxiliary = state.records.filter { $0.auxiliary != nil }
+        let tasks = state.mainTasks.filter {
+            !$0.assistant.manual && $0.stage != .requested && !($0.stage == .stopped && $0.profile == nil)
+        }
+        let rows = extras ? auxiliary : tasks
+        VStack(alignment: .leading, spacing: 12) {
+            Picker(tr("사용 내역", "Activity"), selection: $extras) {
+                Text(tr("작업", "Tasks") + " \(tasks.count)").tag(false)
+                Text(tr("부가 호출", "Auxiliary") + " \(auxiliary.count)").tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+            if rows.isEmpty {
+                Text(tr("확인된 내역 없음", "No activity found")).foregroundStyle(Color.quiet)
+            } else {
+                let missing = rows.filter { $0.usage == nil }.count
+                if missing > 0 {
+                    Text(tr("사용량 미확인 \(missing)건", "Usage unknown for \(missing)")).foregroundStyle(Color.quiet)
+                }
+                if extras {
+                    Text(tr("연결한 폴더에서 확인된 기록만 표시해요. 캐시 수치는 따로 봐 주세요.",
+                            "Only observed folders are included. Cache counts are separate.")).foregroundStyle(Color.quiet)
+                }
+                ForEach(rows) { job in
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Button(job.title) {
+                                state.navigate(job.auxiliary == nil ? .all : .terminal)
+                                state.selected = job.id
+                            }.buttonStyle(.plain).lineLimit(1).font(.headline)
+                            Spacer()
+                            Text(job.updated, format: .dateTime.month().day().hour().minute())
+                        }
+                        HStack {
+                            Text(job.source)
+                            Text(job.model ?? job.assistant.id).lineLimit(1)
+                            Spacer()
+                            Text(state.projectLabel(job.project)).lineLimit(1)
+                        }.foregroundStyle(Color.quiet)
+                        if let hook = job.auxiliary {
+                            if let parent = state.records.first(where: {
+                                $0.project == job.project && $0.assistant == hook.source && $0.thread?.lowercased() == hook.parent
+                            }) {
+                                Button(tr("원래 작업 · ", "Source · ") + parent.title) {
+                                    state.navigate(.all)
+                                    state.selected = parent.id
+                                }.lineLimit(1)
+                            }
+                            if hook.count > 0 { Text(tr("응답 \(hook.count)건", "\(hook.count) replies")) }
+                        }
+                        if let usage = job.usage {
+                            HStack {
+                                Text(job.external && job.auxiliary == nil ? tr("마지막 응답", "Last reply") : tr("토큰", "Tokens"))
+                                Text(tr("입력 ", "In ") + usage.input.formatted())
+                                Text(tr("출력 ", "Out ") + usage.output.formatted())
+                                if let n = usage.cached { Text(tr("캐시 읽기 ", "Cache read ") + n.formatted()) }
+                                if let n = usage.cacheWrite { Text(tr("쓰기 ", "Written ") + n.formatted()) }
+                            }.monospacedDigit().font(.callout)
+                        } else { Text(tr("사용량 미확인", "Usage unknown")).foregroundStyle(Color.quiet) }
+                    }.padding(14).background(Color.brand.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
         }
     }
 }

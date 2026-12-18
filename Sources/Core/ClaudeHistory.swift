@@ -21,7 +21,8 @@ struct ClaudeHistory {
         max(workspace.since, Date().addingTimeInterval(-30 * 86400))
     }
 
-    func changes(in workspace: Workspace, previous: [Job], onReadError: () -> Void = {}) throws -> [Job] {
+    func changes(in workspace: Workspace, previous: [Job], excluding: Set<String> = [],
+                 onReadError: () -> Void = {}) throws -> [Job] {
         guard workspace.observing, let path = workspace.folder else { return [] }
         let folder = root.appendingPathComponent(Self.slug(path))
         let fm = FileManager.default
@@ -38,7 +39,7 @@ struct ClaudeHistory {
         for url in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
             try Task.checkCancellation()
             let session = url.deletingPathExtension().lastPathComponent
-            guard url.pathExtension == "jsonl", UUID(uuidString: session) != nil else { continue }
+            guard url.pathExtension == "jsonl", UUID(uuidString: session) != nil, !excluding.contains(session) else { continue }
             guard let meta = try? fm.attributesOfItem(atPath: url.path) else { onReadError(); continue }
             guard meta[.type] as? FileAttributeType == .typeRegular,
                   let changed = meta[.modificationDate] as? Date, changed >= cutoff,
@@ -48,8 +49,10 @@ struct ClaudeHistory {
                 .map { String(format: "%02x", $0) }.joined()
             var job = prior[id] ?? Job(id: id, project: path, assistant: .claude, stage: .unknown,
                                        updated: .distantPast, thread: session)
-            if let cursor = job.cursor, cursor.file == inode, cursor.offset == size, cursor.modified == changed { continue }
-            if job.cursor?.file != inode || size <= (job.cursor?.offset ?? 0) {
+            if job.historyVersion == 2, let cursor = job.cursor, cursor.file == inode, cursor.offset == size, cursor.modified == changed { continue }
+            if job.historyVersion != 2 || job.cursor?.file != inode || size <= (job.cursor?.offset ?? 0) {
+                job = Job(id: id, project: path, assistant: .claude, stage: .unknown,
+                          updated: .distantPast, thread: session, historyVersion: 2)
                 job.cursor = Cursor(file: inode, modified: changed)
             }
             job.cursor?.modified = changed
@@ -60,14 +63,16 @@ struct ClaudeHistory {
         return updates
     }
 
-    // Never decode message text, commands or arguments into dashboard records.
+    // Only examine the first SDK prompt in memory for a known log hook. Persist no body.
     private struct Entry: Decodable {
         struct Message: Decodable {
             struct Tokens: Decodable {
                 let input_tokens: Int
                 let output_tokens: Int
                 let cache_read_input_tokens: Int?
+                let cache_creation_input_tokens: Int?
             }
+            let id: String?
             let model: String?
             let stop_reason: String?
             let usage: Tokens?
@@ -76,6 +81,7 @@ struct ClaudeHistory {
         let sessionId: String
         let cwd: String
         let timestamp: String
+        let entrypoint: String?
         let isSidechain: Bool?
         let message: Message?
     }
@@ -108,14 +114,25 @@ struct ClaudeHistory {
                       let time = date.date(from: row.timestamp) ?? plain.date(from: row.timestamp),
                       time >= cutoff, time >= job.updated else { continue }
                 switch row.type {
-                case "user": job.stage = .running
+                case "user":
+                    if job.updated == .distantPast, row.entrypoint == "sdk-cli",
+                       let data = try? JSONSerialization.jsonObject(with: line) as? Object,
+                       let text = data.object("message").text("content") {
+                        job.auxiliary = Auxiliary(firstMessage: text)
+                    }
+                    job.stage = .running
                 case "assistant":
                     guard let message = row.message else { continue }
                     job.model = message.model ?? job.model
                     job.stage = ["end_turn","stop_sequence"].contains(message.stop_reason ?? "") ? .finished : .running
                     if let usage = message.usage {
-                        job.usage = Usage(input: usage.input_tokens, output: usage.output_tokens,
-                                          cached: usage.cache_read_input_tokens)
+                        let amount = Usage(input: usage.input_tokens, output: usage.output_tokens,
+                                           cached: usage.cache_read_input_tokens, cacheWrite: usage.cache_creation_input_tokens)
+                        if var hook = job.auxiliary {
+                            hook.record(amount, id: message.id)
+                            job.usage = hook.usage
+                            job.auxiliary = hook
+                        } else { job.usage = amount }
                     }
                 default: continue
                 }
