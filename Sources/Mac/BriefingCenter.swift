@@ -98,6 +98,7 @@ extension Feed {
 struct BriefingPanel: View {
     let state: Dashboard
     @Environment(\.dismiss) private var dismiss
+    @State private var viewingPosts = false
 
     var body: some View {
         let center = state.briefings
@@ -148,6 +149,14 @@ struct BriefingPanel: View {
             HStack {
                 Button(tr("지금 확인", "Check now")) { Task { await center.poll(in: state) } }
                     .disabled(center.running || center.settings.feeds.isEmpty || !state.canCompose)
+                if center.matches(.muse, in: state) || center.matches(.instagram, in: state) {
+                    Button {
+                        viewingPosts = true
+                    } label: {
+                        Label(tr("공유 게시물", "Shared posts"), systemImage: "photo.stack")
+                    }
+                    .sheet(isPresented: $viewingPosts) { SharedPosts(state: state) }
+                }
                 if let job = state.records.first(where: { $0.conversation == center.settings.conversation }) {
                     Button(tr("받은 소식", "View inbox")) { dismiss(); state.showJob(job) }
                 }

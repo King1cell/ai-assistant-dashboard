@@ -96,6 +96,7 @@ struct ChatView: View {
 private struct MessageView: View {
     let state: Dashboard
     let job: Job
+    @State private var viewingPosts = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 21) {
@@ -113,6 +114,17 @@ private struct MessageView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }.padding(.horizontal, 17).padding(.vertical, 12)
                     .background(Color.primary.opacity(0.062), in: RoundedRectangle(cornerRadius: 18))
+            }
+            if job.feed?.assistant == .muse || job.assistant == .muse {
+                let posts = SocialPost.collect([job.request ?? ""])
+                if !posts.isEmpty {
+                    Button {
+                        viewingPosts = true
+                    } label: {
+                        Label(tr("게시물 보기", "View posts") + " · \(posts.count)", systemImage: "photo.on.rectangle")
+                    }
+                    .sheet(isPresented: $viewingPosts) { SharedPosts(state: state, selection: posts) }
+                }
             }
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 9) {
