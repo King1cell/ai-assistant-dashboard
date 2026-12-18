@@ -1,8 +1,18 @@
 import SwiftUI
 
+struct CommandPolicyNotice: View {
+    var body: some View {
+        Label(tr("Antigravity에 모든 명령 허용 규칙이 있어요. 별도 확인·차단 규칙이 우선해요.",
+                 "Antigravity allows all commands unless a review or deny rule applies."),
+              systemImage: "exclamationmark.triangle")
+            .fixedSize(horizontal: false, vertical: true).foregroundStyle(Color.warning)
+    }
+}
+
 struct ChatInput: View {
     @Bindable var state: Dashboard
     @FocusState private var writing: Bool
+    @State private var planning = false
 
     private var ready: Bool {
         state.canCompose && !state.checking && state.draft.valid && state.recipient != nil
@@ -75,6 +85,7 @@ struct ChatInput: View {
             .overlay(RoundedRectangle(cornerRadius: 21).stroke(writing ? Color.brand.opacity(0.72) : Color.primary.opacity(0.18)))
             .shadow(color: .black.opacity(0.055), radius: 9, y: 3)
             .disabled(state.sample || !state.storageReady)
+            .sheet(isPresented: $planning) { PlanEditor(state: state) }
     }
 
     private var assistantMenu: some View {
@@ -82,6 +93,10 @@ struct ChatInput: View {
             Button { select(nil) } label: {
                 Label(tr("자동 배분", "Auto assign"), systemImage: state.draft.automatic ? "checkmark" : "sparkles")
             }
+            Button { planning = true } label: {
+                Label(state.draft.attachment == nil ? tr("협업 계획…", "Plan collaboration…") :
+                        tr("협업 · 첨부 삭제 필요", "Team · Remove attachment first"), systemImage: "person.2")
+            }.disabled(!state.canCompose || state.checking || state.draft.attachment != nil)
             Divider()
             ForEach(Assistant.allCases) { agent in
                 let selected = !state.draft.automatic && state.draft.assistant == agent
@@ -131,7 +146,9 @@ struct Composer: View {
                 Spacer()
                 if state.checking || state.active != nil { ProgressView().controlSize(.small) }
             }
-            if let from = state.reviewing?.delegation?.from {
+            if let step = state.reviewing?.step {
+                Label(tr("협업 · \(step.number)단계만 실행", "Team · Run only step \(step.number)"), systemImage: "person.2")
+            } else if let from = state.reviewing?.delegation?.from {
                 Label(from.id + tr("에서 위임 · 요청 원문만 전달", " handoff · Exact request only"), systemImage: "lock")
             } else if state.draft.automatic {
                 HStack {
@@ -207,9 +224,12 @@ struct Composer: View {
     @ViewBuilder private var settings: some View {
         if let info = state.commandReview {
             InfoLine(tr("실행 설정", "Settings"), [info.model, info.effort].filter { !$0.isEmpty }.joined(separator: " · "))
-            Text(tr("기존 계정과 권한을 사용해요. 추가 승인이 필요한 동작은 제한될 수 있어요.",
-                    "Uses your account and permissions. Actions requiring approval may be limited."))
-                .foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+            if info.commandWildcard { CommandPolicyNotice() }
+            else {
+                Text(tr("이미 허용한 도구는 확인 없이 실행될 수 있어요.",
+                        "Tools already allowed by the provider may run without prompting."))
+                    .foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+            }
         } else if let profile = state.inspection?.profile {
             InfoLine(tr("모델", "Model"), profile.model + " · " + profile.effort)
             InfoLine(tr("권한", "Access"), profile.access + " · " + profile.approvals)

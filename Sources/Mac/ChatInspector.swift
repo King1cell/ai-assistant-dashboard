@@ -53,6 +53,7 @@ struct ChatInspector: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Image(systemName: job.assistant.symbol).foregroundStyle(job.stage.active ? Color.brand : Color.primary)
+                                if let number = job.step?.number { Text("\(number)").foregroundStyle(Color.quiet) }
                                 Text(state.name(job.assistant)).fontWeight(.medium).lineLimit(1)
                                 Spacer(minLength: 3)
                                 Status(stage: job.stage)
@@ -65,6 +66,9 @@ struct ChatInspector: View {
                                 }.font(.callout).foregroundStyle(Color.quiet)
                             }
                             if let usage = job.usage {
+                                if let written = usage.cacheWrite, written > 0 {
+                                    Text(tr("캐시 쓰기 ", "Cache write ") + written.formatted()).font(.caption).foregroundStyle(Color.quiet)
+                                }
                                 Text(tr("입력 ", "In ") + usage.input.formatted() +
                                      tr("  ·  출력 ", "  ·  Out ") + usage.output.formatted())
                                     .font(.caption).monospacedDigit().foregroundStyle(Color.quiet)
@@ -105,10 +109,12 @@ struct ChatInspector: View {
             if !auxiliary.isEmpty {
                 DisclosureGroup(tr("부가 호출 \(auxiliary.count)건", "Auxiliary runs · \(auxiliary.count)")) {
                     VStack(alignment: .leading, spacing: 10) {
+                        Text(tr("관찰을 허용한 폴더 기준", "Observed folders only")).font(.caption).foregroundStyle(Color.quiet)
                         UsageSummary(entries: UsageLedger(auxiliary).entries)
                         ForEach(auxiliary) { job in
                             Button { state.showJob(job) } label: {
-                                Label(job.title, systemImage: "arrow.up.right").lineLimit(1)
+                                Label(job.auxiliary?.source.id ?? job.title, systemImage: "arrow.up.right").lineLimit(1)
+                                if job.usage == nil { Text(tr("미보고", "Unreported")) }
                                 Text(job.updated, style: .time)
                             }.buttonStyle(.borderless)
                         }

@@ -139,7 +139,26 @@ struct JobActions: View {
     @State private var result = ""
 
     var body: some View {
-        if let source = job.delegation, state.screen != .chat || job.stage == .requested {
+        if let step = job.step {
+            let links = step.after.map(String.init).joined(separator: ", ")
+            HStack {
+                Label(tr("\(step.number)단계", "Step \(step.number)"), systemImage: "person.2")
+                if !links.isEmpty {
+                    Text(tr("· \(links)단계 답변 포함", "· With answers from \(links)"))
+                }
+            }.font(.callout).foregroundStyle(Color.quiet)
+            if job.stage == .requested {
+                let ready = job.proposalText(in: state.records) != nil
+                if !ready {
+                    Text(job.inputs(in: state.records) == nil ? tr("이전 답변 대기 중", "Waiting for earlier answers") :
+                         tr("전달할 답변이 64KB를 넘어요.", "Linked answers exceed 64 KB.")).foregroundStyle(Color.quiet)
+                }
+                HStack {
+                    Button(tr("거절", "Decline")) { state.decline(job) }
+                    Button(tr("이 단계만 검토", "Review this step")) { state.reviewProposal(job) }.disabled(!ready)
+                }.disabled(!state.canCompose || state.checking)
+            }
+        } else if let source = job.delegation, state.screen != .chat || job.stage == .requested {
             VStack(alignment: .leading, spacing: 10) {
                 Label(source.from.id + " → " + job.assistant.id, systemImage: "arrow.triangle.branch")
                     .font(.headline)
@@ -159,6 +178,16 @@ struct JobActions: View {
                             .buttonStyle(.borderedProminent).disabled(!state.canCompose || state.checking)
                     }
                 }
+            }
+        }
+        let allowed = job.toolApprovals ?? 0
+        let denied = job.toolDeclines ?? 0
+        if allowed + denied > 0 {
+            Text(tr("도구 · 이번만 허용 \(allowed) · 거절 \(denied)", "Tools · Allowed once \(allowed) · Declined \(denied)"))
+                .font(.callout).foregroundStyle(Color.quiet)
+            if denied > 0 && job.step != nil && job.stage == .finished {
+                Text(tr("이 답변은 자동 전달하지 않아요.", "Automatic sharing of this answer is on hold."))
+                    .foregroundStyle(Color.warning)
             }
         }
         if [.prepared, .delivered].contains(job.stage) { handoff.disabled(state.sample) }
@@ -182,6 +211,10 @@ struct JobActions: View {
                 Button(tr("접수 확인", "Check receipt")) { Task { await state.refresh() } }
                     .disabled(state.checking)
             }
+        } else if job.stage == .failed && denied > 0 {
+            Text(tr("도구 거절 후 완료를 확인하지 못했어요. 다시 보내지 않았어요.",
+                    "No confirmed completion after declining a tool. Nothing was resubmitted."))
+                .foregroundStyle(Color.warning)
         } else if job.stage == .failed {
             Text(tr("작업을 마치지 못했어요. 원래 앱에서 실행 기록을 확인해 주세요.",
                     "Task failed. Check the original run in the provider app."))

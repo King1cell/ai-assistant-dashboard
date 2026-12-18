@@ -65,6 +65,8 @@ enum Screen: Equatable {
     var editingProfile = false
     private(set) var commandReview: CommandReview?
     private var command: CommandAgent?
+    private(set) var runningPlan: UUID?
+    private var stopPlan = false
     private(set) var reviewing: Job?
     private var live: Codex?
     private var prepared: Codex?
@@ -98,7 +100,7 @@ enum Screen: Equatable {
     var contextPath: String? { composing ? draftPath : workspace.folder ?? general }
     var inspection: Inspection? { contextPath.flatMap { inspections[$0] } }
     var canStartChat: Bool { canChange && !managing }
-    var canCompose: Bool { !sample && storageReady && active == nil && !composing && !managing }
+    var canCompose: Bool { !sample && storageReady && runningPlan == nil && active == nil && !composing && !managing }
     var availableProjects: [Project] { workspace.projects.filter { $0.path != general } }
     var projectName: String {
         contextPath.map(projectLabel) ?? tr("모든 프로젝트", "All projects")
@@ -302,6 +304,7 @@ enum Screen: Equatable {
 
     func disconnect(_ path: String) {
         guard canChange, path != general, path != activeProject else { return }
+        if let runningPlan, planRows(runningPlan).first?.project == path { return }
         var next = workspace
         next.disconnect(path)
         if commit(next) {
@@ -404,6 +407,8 @@ enum Screen: Equatable {
         inspections[path] = snapshot
         lastCheck = snapshot
         gemini = await quota.value
+        workspace.recordQuota(snapshot.limits, for: .codex, blocked: snapshot.exhausted)
+        workspace.recordQuota(gemini, for: .gemini)
         workspace.lookups += 1
         do { try store.save(workspace) } catch { storageError() }
         for job in records where job.resumable && job.id != active && readable(job.project) {
@@ -447,8 +452,7 @@ enum Screen: Equatable {
 
     func exclusion(_ assistant: Assistant) -> String? {
         guard assistant.available else { return tr("연결 안 됨", "Not connected") }
-        if (assistant == .gemini && gemini.contains { $0.remaining == 0 && ($0.resets ?? .distantFuture) > Date() }) ||
-            (assistant == .codex && (inspection ?? lastCheck)?.exhausted == true) {
+        if workspace.exhausted(assistant) {
             return tr("한도 소진", "Quota exhausted")
         }
         return nil
@@ -485,7 +489,7 @@ enum Screen: Equatable {
     }
 
     func reviewProposal(_ job: Job) {
-        guard job.stage == .requested, job.delegation != nil, canCompose, !checking,
+        guard job.stage == .requested, job.proposal, canCompose, !checking, job.proposalText(in: records) != nil,
               workspace.includes(job.project), let request = job.request else { return }
         discardReview()
         if let slot { drafts[slot] = draft }
@@ -505,7 +509,7 @@ enum Screen: Equatable {
     }
 
     func decline(_ job: Job) {
-        guard let store, job.stage == .requested else { return }
+        guard let store, job.stage == .requested, job.proposal else { return }
         var stopped = job
         stopped.created = job.started
         stopped.stage = .stopped
@@ -598,6 +602,7 @@ enum Screen: Equatable {
 
     var includeInstructions = false
     var deliveryText: String {
+        if let reviewing { return reviewing.proposalText(in: records) ?? "" }
         var text = draft.payload
         if shareAnswer, let shareable {
             text += "\n\n" + tr("이전 답변", "Previous answer") + "\n" + shareable
@@ -615,6 +620,7 @@ enum Screen: Equatable {
 
     var canSubmit: Bool {
         if active != nil || !draft.valid || store == nil || !composing || draftPath == nil { return false }
+        if let reviewing, !records.contains(reviewing) || reviewing.proposalText(in: records) == nil { return false }
         if shareAnswer && (shareable?.utf8.count ?? 0) > 65536 { return false }
         if draft.assistant.browserChat { return browserDestination != nil && LocalTool.egoBrowser != nil }
         if draft.assistant.personal { return true }
@@ -637,7 +643,8 @@ enum Screen: Equatable {
         job.automatic = draft.automatic
         job.conversation = chat?.id ?? job.id
         if let proposal = reviewing {
-            guard proposal.request == draft.payload, proposal.assistant == draft.assistant,
+            guard proposal.request == draft.payload, proposal.proposalText(in: records) == message,
+                  proposal.assistant == draft.assistant,
                   proposal.project == path, draft.attachment == nil else { return }
             job = proposal
             job.created = proposal.started
@@ -669,34 +676,13 @@ enum Screen: Equatable {
                 }
                 return
             }
-            active = job.id
-            defer { live?.close(); live = nil; active = nil; permission = nil; command = nil }
-            func record(_ record: Job, _ approval: Permission?) throws {
-                if record.stage == .sending {
-                    try store.transaction {
-                        if record.delegation == nil { try store.insert(record) }
-                        else { try store.confirm(record) }
-                        var next = workspace
-                        next.submissions += 1
-                        try store.save(next)
-                    }
-                    workspace.submissions += 1
-                    try reveal(record)
-                } else {
-                    try store.save(record)
-                    permission = approval
-                    try load()
-                }
-            }
-            if let expected = commandReview {
-                let client = CommandAgent()
-                command = client
-                try await client.submit(job, text: message, expected: expected, resuming: previous) { try record($0, client.permission) }
-            } else if let profile = inspection?.profile, let client = prepared {
+            let agent: ReviewedAgent
+            if let expected = commandReview { agent = .command(expected) }
+            else if let profile = inspection?.profile, let client = prepared {
                 prepared = nil
-                live = client
-                try await client.submit(job, text: message, expected: profile, save: record)
-            }
+                agent = .codex(client, profile)
+            } else { throw DashboardError.changed }
+            try await execute(job, message: message, agent: agent, previous: previous)
         } catch {
             if var saved = records.first(where: { $0.id == job.id && $0.stage.active }) {
                 saved.lostContact()
@@ -707,6 +693,110 @@ enum Screen: Equatable {
                 prepared = nil
                 commandReview = nil
                 inspections[path] = nil
+            }
+        }
+    }
+
+    private func execute(_ job: Job, message: String, agent: ReviewedAgent, previous: Job? = nil) async throws {
+        guard let store, active == nil, workspace.includes(job.project), readable(job.project) else {
+            throw DashboardError.blocked
+        }
+        active = job.id
+        defer {
+            if runningPlan == nil { agent.close() }
+            live = nil
+            active = nil
+            permission = nil
+            command = nil
+        }
+        func record(_ row: Job, _ approval: Permission?) throws {
+            if row.stage == .sending {
+                try store.transaction {
+                    if row.proposal { try store.confirm(row) }
+                    else { try store.insert(row) }
+                    var next = workspace
+                    next.submissions += 1
+                    try store.save(next)
+                }
+                workspace.submissions += 1
+                if runningPlan == nil { try reveal(row) }
+                else {
+                    try load()
+                    if chatID == row.chatID {
+                        selected = row.id
+                        scrollRequest += 1
+                    }
+                }
+            } else {
+                var current = row
+                if let saved = records.first(where: { $0.id == row.id }) {
+                    current.toolApprovals = saved.toolApprovals
+                    current.toolDeclines = saved.toolDeclines
+                    if saved.stopRequested == true { current.stopRequested = true }
+                }
+                try store.save(current)
+                permission = approval
+                try load()
+            }
+        }
+        switch agent {
+        case .command(let expected):
+            let client = CommandAgent()
+            command = client
+            try await client.submit(job, text: message, expected: expected, resuming: previous) {
+                try record($0, client.permission)
+            }
+        case .codex(let client, let profile):
+            live = client
+            try await client.submit(job, text: message, expected: profile, save: record)
+        }
+    }
+
+    @discardableResult func registerPlan(_ plan: WorkPlan, id: UUID, project: String) throws -> [Job] {
+        guard let store, canCompose, !checking, project == draftPath, draft.attachment == nil,
+              readable(project) else { throw DashboardError.blocked }
+        let rows = try store.proposePlan(plan, id: id, project: project)
+        try load()
+        draft = Draft()
+        openChat(project, id: rows[0].chatID)
+        return rows
+    }
+
+    func planRows(_ group: UUID) -> [Job] {
+        records.filter { $0.step?.group == group }.sorted { ($0.step?.number ?? 0) < ($1.step?.number ?? 0) }
+    }
+
+    func runPlan(_ review: TeamReview) async {
+        let agents = review.take()
+        guard !agents.isEmpty else { return }
+        defer { for agent in agents.values { agent.close() } }
+        guard let group = review.rows.first?.step?.group, canCompose, !checking,
+              review.rows == planRows(group), let store else {
+            notice = tr("상태가 바뀌었어요. 남은 단계를 다시 확인하세요.", "State changed. Review remaining steps again.")
+            return
+        }
+        runningPlan = group
+        stopPlan = false
+        defer { runningPlan = nil }
+        for row in review.rows {
+            if stopPlan || Task.isCancelled { break }
+            guard let engine = agents[row.id] else { continue }
+            do {
+                let current = try store.steps(group, in: row.project)
+                guard current.contains(row), exclusion(row.assistant) == nil,
+                      let inputs = row.inputs(in: current), inputs.allSatisfy({ ($0.toolDeclines ?? 0) == 0 }),
+                      let message = row.proposalText(in: current) else { continue }
+                var sending = row
+                sending.stage = .sending
+                sending.created = row.started
+                sending.updated = Date()
+                try await execute(sending, message: message, agent: engine)
+            } catch {
+                if var saved = records.first(where: { $0.id == row.id && $0.stage.active }) {
+                    saved.lostContact()
+                    update(saved)
+                }
+                notice = tr("일부 단계 보류 · 연결과 설정을 확인하세요.", "Step on hold. Check connection and settings.")
             }
         }
     }
@@ -798,6 +888,10 @@ enum Screen: Equatable {
 
     func remove(_ job: Job) {
         guard !job.external, !job.resumable, job.stage != .requested, job.id != active else { return }
+        if let group = job.step?.group, planRows(group).contains(where: { $0.stage == .requested || $0.stage.active }) {
+            notice = tr("남은 단계를 완료하거나 거절한 뒤 삭제하세요.", "Finish or decline pending steps before deletion.")
+            return
+        }
         do {
             try store?.remove(job.id)
             try load()
@@ -816,7 +910,10 @@ enum Screen: Equatable {
             if let approve {
                 if let command { try command.respond(allow: approve) }
                 else { try live?.respond(allow: approve) }
+                if approve { job.toolApprovals = (job.toolApprovals ?? 0) + 1 }
+                else { job.toolDeclines = (job.toolDeclines ?? 0) + 1 }
             } else {
+                if runningPlan != nil { stopPlan = true }
                 if let command { try command.stop() }
                 else { try live?.stop() }
                 job.stopRequested = true
