@@ -2,9 +2,9 @@
 
 [한국어](README.md) · English
 
-Review existing Claude Code sessions, assign a task to Codex and check quota and results in one macOS app.
+Review Claude Code sessions across projects, assign a task to Codex and check results and quota in one macOS app.
 
-**Development build** · [Validation notes in Korean](docs/demo-validation.md) · [Milestones](docs/mvp-plan.md)
+**First demo verified** · [Validation notes in Korean](docs/demo-validation.md) · [Milestones](docs/mvp-plan.md)
 
 ## Build and run
 
@@ -21,21 +21,25 @@ On the tested Apple Silicon Mac, the default driver stopped before compilation w
 ## Try it
 
 - **Preview** shows sample tasks with light and dark appearances without connecting an account.
-- Use **Choose folder** to observe Claude Code sessions. Open **Sample project** to use the bundled `Examples` folder. Existing sessions are read only.
+- Start in **General** with `⌘N`. A new task from **All tasks** defaults to General, which uses `.codex/work/General/`.
+- Add multiple folders with **Projects +** or `⌘O`. The app observes existing Claude Code sessions in those folders in read-only mode. **All tasks** combines connected projects. Select a folder to filter the list. The app remembers your selection. Each project keeps separate drafts and attachments until you quit.
+- Open **Manage projects** and choose **Sample project**, or select `Examples` in the sidebar if already connected.
 - Choose **New task**, Codex and **Sample notes**. For your own attachment, pick a UTF-8 text or Markdown file up to 64 KB inside the connected folder. Preview the exact message. **Review settings** opens a single desktop Codex session. **Assign** sends a real request using your subscription.
 - Read the response and check **Usage**. Shortcuts include `⌘N`, `⌘F` and `⌘R` for writing, finding and refreshing.
 
 The app uses the Codex executable bundled with the desktop app and requires ChatGPT sign-in. Real approval and cancellation paths still need validation. Gemini quota is read only through Antigravity. Muse, Duet and Dots support manual copying, marking a request as sent and pasting the result.
 
-Local SQLite data lives under `.codex/work/DashboardData/`. The app retains external session metadata for 30 days. Turn off observation or clear external history under **Connections**. Requests and results saved through the app can be deleted separately. Keep this unencrypted database private.
+Local SQLite data lives under `.codex/work/DashboardData/`. The app retains external session metadata for 30 days. Turn off observation or clear external history per folder under **Manage projects**. Requests and results saved through the app can be deleted separately. Keep this unencrypted database private.
 
-The companion skill, automatic assignment and weekly scheduling are planned. Repository publication awaits a full desktop run with removable volume access.
+The app runs one direct assignment at a time. The companion skill, automatic assignment and weekly scheduling are planned.
+
+**Usage** · In one matched comparison, both the app and a direct Codex request used 21,914 input tokens. Local session hooks can independently invoke other assistants. See [measurements and limitations](docs/demo-validation.md).
 
 ## Project documents
 
 The detailed documents are in Korean.
 
-- [Product requirements v0.6 and 13 acceptance criteria](docs/requirements.md)
+- [Product requirements v0.7 and 14 acceptance criteria](docs/requirements.md)
 - [MVP milestones and effort estimates](docs/mvp-plan.md)
 - [Open decisions and recommendations](docs/mvp-decisions.md)
 - [Code reuse and implementation choices for OFFICESTRA and Codealong](docs/source-reuse.md)
