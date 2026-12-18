@@ -163,8 +163,10 @@ enum Screen: Equatable {
             store = db
             try purge()
             try db.transaction {
-                for var job in try db.jobs() where !job.external && job.stage.active {
-                    job.lostContact()
+                for var job in try db.jobs() where !job.external {
+                    if job.stage.active { job.lostContact() }
+                    else if job.stage == .requested && job.relayApproval == .preparing { job.relayApproval = nil }
+                    else { continue }
                     try db.save(job)
                 }
             }
@@ -598,7 +600,7 @@ enum Screen: Equatable {
         discardReview()
         if let slot { drafts[slot] = draft }
         reviewing = job
-        draft = Draft(assistant: job.assistant, automatic: false, request: request)
+        draft = Draft(assistant: job.assistant, automatic: false, choice: job.choice, request: request)
         draftError = nil
         composing = true
     }
@@ -649,7 +651,7 @@ enum Screen: Equatable {
         checking = true
         defer { checking = false }
         do {
-            let choice = reviewing == nil ? draft.choice : nil
+            let choice = draft.choice
             if let choice {
                 try choice.validate(for: draft.assistant)
                 let options = try await ModelOption.load(choice.agent, folder: URL(fileURLWithPath: path))
@@ -697,6 +699,11 @@ enum Screen: Equatable {
 
     private func prepareParticipants(lead: Participant?, folder: URL) async {
         let agent = draft.assistant
+        if reviewing?.relayRoute != nil || reviewing?.relayTarget != nil, lead?.ready != true {
+            discardReview()
+            draftError = tr("한도를 확인할 수 없어 전송을 보류했어요.", "On hold. Could not verify quota.")
+            return
+        }
         await prepareHelpers(lead: lead, folder: folder)
         guard composing, draft.assistant == agent, draftPath == folder.path, !Task.isCancelled,
               catalogPath == folder.path else { return }
@@ -809,6 +816,7 @@ enum Screen: Equatable {
                   proposal.assistant == draft.assistant,
                   proposal.project == path, draft.attachment == nil else { return }
             job = proposal
+            job.relayApproval = nil
             job.created = proposal.started
             job.stage = .sending
             job.updated = Date()
@@ -821,7 +829,8 @@ enum Screen: Equatable {
                 job.profile = "Ego Lite · " + draft.assistant.id
                 active = job.id
                 defer { active = nil }
-                try store.insert(job)
+                if job.proposal { try store.transaction { try store.confirm(job) } }
+                else { try store.insert(job) }
                 try reveal(job)
                 let receipt = await EgoSession.converse(destination, text: message, folder: URL(fileURLWithPath: path))
                 try finishDelivery(job, receipt: receipt)
@@ -864,7 +873,7 @@ enum Screen: Equatable {
         }
     }
 
-    private func execute(_ job: Job, message: String, agent: ReviewedAgent, previous: Job? = nil) async throws {
+    private func execute(_ job: Job, message: String, agent: ReviewedAgent, previous: Job? = nil, background: Bool = false) async throws {
         guard let store, active == nil, workspace.includes(job.project), readable(job.project) else {
             throw DashboardError.blocked
         }
@@ -886,7 +895,7 @@ enum Screen: Equatable {
                     try store.save(next)
                 }
                 workspace.submissions += 1
-                if runningPlan == nil || row.coordination?.role == .lead { try reveal(row) }
+                if !background && (runningPlan == nil || row.coordination?.role == .lead) { try reveal(row) }
                 else {
                     try load()
                     if chatID == row.chatID {
@@ -1276,5 +1285,54 @@ extension Dashboard {
     private func completed(_ id: String) -> Job? {
         records.first { $0.id == id && $0.stage == .finished && $0.result?.isEmpty == false &&
             $0.stopRequested != true && ($0.toolDeclines ?? 0) == 0 }
+    }
+}
+
+// A one-use confirmation from the originating MCP client. Never replace the user's draft.
+extension Dashboard {
+    func runApprovedRelay() async {
+        guard canCompose, !checking, !briefings.running, let store,
+              let row = records.last(where: {
+                  $0.stage == .requested && $0.relayApproval == .queued
+              }), let text = row.request else { return }
+        checking = true
+        defer { checking = false }
+        do {
+            var job = try store.takeRelay(row)
+            job.relayApproval = nil
+            try load()
+            guard workspace.includes(job.project), readable(job.project), !Task.isCancelled else {
+                throw DashboardError.changed
+            }
+            let folder = URL(fileURLWithPath: job.project)
+            job.created = job.started
+            job.updated = Date()
+            job.stage = .sending
+            if job.assistant.browserChat {
+                guard LocalTool.egoBrowser != nil,
+                      let destination = WebDestination(job.assistant, identity: identity(job.assistant)),
+                      destination.fingerprint(for: text) == job.webFingerprint else { throw DashboardError.changed }
+                active = job.id
+                defer { active = nil }
+                job.webDelivery = .connecting
+                job.profile = "Ego Lite · " + job.assistant.id
+                try store.transaction { try store.confirm(job) }
+                try load()
+                let receipt = await EgoSession.converse(destination, text: text, folder: folder)
+                try finishDelivery(job, receipt: receipt)
+                return
+            }
+            guard exclusion(job.assistant) == nil, let binding = job.relayAccount else { throw DashboardError.blocked }
+            let engine = try await Participant.prepareRelay(job, binding: binding, folder: folder)
+            guard canCompose, !Task.isCancelled else { engine.close(); throw DashboardError.changed }
+            try await execute(job, message: text, agent: engine, background: true)
+        } catch {
+            try? store.holdRelay(row.id)
+            if var saved = try? store.job(row.id), saved.stage.active {
+                saved.lostContact()
+                update(saved)
+            }
+            try? load()
+        }
     }
 }

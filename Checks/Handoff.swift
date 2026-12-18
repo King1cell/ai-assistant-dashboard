@@ -36,6 +36,50 @@ extension DemoChecks {
         try require(Assistant.recommended(for: "조사", among: [.claude, .gemini]) == .gemini,
                     "R10 single suggestion")
 
+        let coding = BenchmarkBoard(scores: ["gpt-6-2-astra@xhigh": 89, "claude-fable-5-2@high": 86, "gemini-4-neon@high": 83])
+        let prose = BenchmarkBoard(scores: ["gpt-6-2-astra@xhigh": 83, "claude-fable-5-2@high": 94, "gemini-4-neon@high": 84])
+        let boards = BenchmarkSet(boards: [.artificialAnalysis: coding, .text: prose])
+        func account(_ agent: Assistant, _ name: String, _ level: String) -> RelayPick.Account {
+            .init(model: name, limits: [Limit(assistant: agent, minutes: 300, remaining: 50)],
+                  options: [ModelOption(agent: agent, base: name, name: name, efforts: [level], preferred: level)])
+        }
+        let accounts: [Assistant: RelayPick.Account] = [
+            .codex: account(.codex, "gpt-6.2-astra", "xhigh"),
+            .claude: account(.claude, "claude-fable-5-2", "high"),
+            .gemini: account(.gemini, "gemini-4-neon", "high")
+        ]
+        let code = try RelayPick.select("코딩", from: .codex, accounts: accounts, benchmarks: boards)
+        let writing = try RelayPick.select("글쓰기", from: .claude, accounts: accounts, benchmarks: boards)
+        let swift = try RelayPick.select("코딩", from: .gemini, accounts: accounts, benchmarks: boards)
+        try require(code.target == .claude && writing.target == .gemini && swift.target == .codex &&
+                    swift.choice?.model == "gpt-6.2-astra" && swift.choice?.effort == "xhigh",
+                    "R06 all three callers route by task score without delegating back to themselves")
+        let automatic = UUID()
+        let proposal = try db.propose(id: automatic, project: folder, from: .gemini, to: .codex,
+                                      group: automatic, text: "코딩", pick: swift)
+        let stored = try Store(directory: root.appendingPathComponent("relay")).job(automatic.uuidString)
+        try require(stored == proposal && stored?.stage == .requested && stored?.relayRoute?.score == 89,
+                    "R06 Antigravity proposal preserves the route and waits for permission")
+
+        let id = UUID()
+        let accepted = try db.propose(id: id, project: folder, from: .gemini, to: .codex, group: id,
+                                      text: "코딩", pick: swift, decision: .approved)
+        var changed = accepted
+        changed.request = "다른 작업"
+        var redirected = accepted
+        redirected.assistant = .claude
+        try require((try? db.takeRelay(changed)) == nil && (try? db.takeRelay(redirected)) == nil,
+                    "R06 a main-session confirmation is limited to the approved request and recipient")
+        let confirmedRelay = try db.takeRelay(accepted)
+        try require(confirmedRelay.request == accepted.request && confirmedRelay.choice == accepted.choice &&
+                    (try? db.takeRelay(accepted)) == nil && (try? db.takeRelay(proposal)) == nil,
+                    "R06 a confirmed worker can start once, and a pending worker cannot start")
+        let denied = UUID()
+        let refused = try db.propose(id: denied, project: folder, from: .gemini, to: .codex, group: denied,
+                                     text: "코딩", pick: swift, decision: .declined)
+        try require(refused.stage == .stopped && !refused.countsAsSubmission && (try? db.takeRelay(refused)) == nil,
+                    "R06 refusing the main-session confirmation prevents execution")
+
         let parent = UUID().uuidString
         let header = "너는 작업 일지 기록 담당이다. 옵시디언에 기록해라.\n대화록 파일 /.codex/sessions/\(parent).jsonl"
         guard var log = Auxiliary(firstMessage: header) else { throw Failure.unmet("R15 log missing") }

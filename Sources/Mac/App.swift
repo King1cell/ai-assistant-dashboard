@@ -81,6 +81,7 @@ struct RootView: View {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
                 await state.scan()
+                Task { await state.runApprovedRelay() }
                 if Date() >= nextCheck && state.canCompose && !state.briefings.running {
                     nextCheck = Date().addingTimeInterval(900)
                     Task { await state.benchmarks.refresh() }

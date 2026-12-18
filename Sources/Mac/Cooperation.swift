@@ -166,3 +166,26 @@ extension WorkKind {
         }
     }
 }
+
+extension Participant {
+    @MainActor static func prepareRelay(_ job: Job, binding: Data, folder: URL) async throws -> ReviewedAgent {
+        let agent = job.assistant
+        if let choice = job.choice {
+            try choice.validate(for: agent)
+            guard try await ModelOption.load(agent, folder: folder).contains(where: { $0.supports(choice) })
+            else { throw DashboardError.changed }
+        }
+        if agent == .codex {
+            let client = try Codex(folder: folder)
+            do {
+                let snapshot = try await client.prepare(choice: job.choice)
+                guard snapshot.accountSettings == binding, let profile = snapshot.profile,
+                      Participant(snapshot)?.ready == true else { throw DashboardError.changed }
+                return .codex(client, profile)
+            } catch { client.close(); throw error }
+        }
+        guard let current = await check(agent, folder: folder, choice: job.choice), current.ready,
+              case .command(let review) = current.route, review.settings == binding else { throw DashboardError.changed }
+        return .command(review)
+    }
+}

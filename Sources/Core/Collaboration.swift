@@ -62,7 +62,7 @@ extension Store {
     }
 
     func proposePlan(_ plan: WorkPlan, id: UUID, project: String, from: Assistant? = nil) throws -> [Job] {
-        guard plan.valid, from == nil || from == .codex || from == .claude,
+        guard plan.valid, from.map(PlanAccess.agents.contains) ?? true,
               !plan.steps.contains(where: { $0.agent == from }) else { throw DashboardError.blocked }
         var rows = [Job]()
         try transaction {

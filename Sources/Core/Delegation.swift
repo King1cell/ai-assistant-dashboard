@@ -88,12 +88,63 @@ enum WorkKind: String, CaseIterable {
 }
 
 // A skill can propose a task. Only the Mac app can claim and run it.
+enum RelayApproval: String, Codable {
+    case queued, preparing
+}
+
+enum RelayDecision {
+    case pending, approved, declined
+
+    func apply(to job: inout Job) {
+        switch self {
+        case .pending: break
+        case .approved: job.relayApproval = .queued
+        case .declined: job.stage = .stopped
+        }
+    }
+}
+
 extension Store {
+    // Only a queued grant can be claimed. A crash or failed check must not retry it.
+    func takeRelay(_ row: Job) throws -> Job {
+        var claimed = row
+        try transaction {
+            guard row.relayApproval == .queued, row.stage == .requested,
+                  row.delegation != nil, row.step == nil, row.relayRoute != nil || row.relayTarget != nil,
+                  try workspace().includes(row.project), try job(row.id) == row else { throw DashboardError.changed }
+            claimed.relayApproval = .preparing
+            try save(claimed)
+        }
+        return claimed
+    }
+
+    func holdRelay(_ id: String) throws {
+        try transaction {
+            guard var row = try job(id), row.stage == .requested, row.relayApproval == .preparing else { return }
+            row.relayApproval = nil
+            try save(row)
+        }
+    }
+
+    func relayBatch(_ id: UUID, project: String) throws -> [Job] {
+        try jobs().filter { $0.project == project && $0.delegation?.group == id && $0.relayTarget != nil }
+            .sorted { $0.id < $1.id }
+    }
+
     func propose(id: UUID, project: String, from: Assistant, to: Assistant,
-                 group: UUID, text: String) throws -> Job {
-        let proposal = Job(id: id.uuidString, project: project, assistant: to, stage: .requested,
+                 group: UUID, text: String, pick: RelayPick? = nil, decision: RelayDecision = .pending) throws -> Job {
+        var proposal = Job(id: id.uuidString, project: project, assistant: to, stage: .requested,
                            request: text, delegation: Delegation(from: from, group: group))
-        guard from != to, [.codex, .claude].contains(from), !to.personal,
+        if let pick {
+            guard pick.target == to, pick.choice == nil || pick.choice?.agent == to else { throw DashboardError.changed }
+            try pick.choice?.validate(for: to)
+            proposal.choice = pick.choice
+            proposal.relayRoute = pick.route
+            proposal.automatic = true
+            proposal.relayAccount = pick.binding
+            decision.apply(to: &proposal)
+        }
+        guard from != to, PlanAccess.agents.contains(from), !to.personal,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 32768,
               !text.contains("\0") else { throw DashboardError.blocked }
         var result = proposal
@@ -101,7 +152,7 @@ extension Store {
             guard try workspace().includes(project) else { throw DashboardError.blocked }
             if let saved = try job(id.uuidString) {
                 guard saved.step == nil, saved.delegation == proposal.delegation, saved.project == project,
-                      saved.assistant == to, saved.request == text else { throw DashboardError.changed }
+                      saved.assistant == to, (saved.relayRoute != nil) == (pick != nil), saved.request == text else { throw DashboardError.changed }
                 result = saved
             } else {
                 try reserve(id)
@@ -116,8 +167,12 @@ extension Store {
               saved.stage == .requested, saved.proposal, saved.step == next.step, saved.conversation == next.conversation,
               saved.delegation == next.delegation, saved.project == next.project,
               saved.assistant == next.assistant, saved.request == next.request,
+              saved.choice == next.choice, saved.relayRoute == next.relayRoute, saved.relayTarget == next.relayTarget,
+              saved.webFingerprint == next.webFingerprint, saved.relayAccount == next.relayAccount,
               try workspace().includes(saved.project) else { throw DashboardError.changed }
         if next.stage == .sending { try verifyInputs(next) }
-        try save(next)
+        var confirmed = next
+        confirmed.relayApproval = nil
+        try save(confirmed)
     }
 }
