@@ -18,6 +18,12 @@ open ".codex/work/AI Assistant Dashboard.app"
 
 On the tested Apple Silicon Mac, the default driver stopped before compilation with Swift 6.4.4. The compatibility flag worked there. Omit `--legacy-driver` on a working default toolchain. Keep the ad hoc signed app in its build folder. macOS may ask for permission to access a removable volume.
 
+## Accounts & subscriptions
+
+Open **Accounts & subscriptions** from the sidebar or press `⌘,`. Check existing sessions or use **Sign in** to start the official browser flow. Signing in again may change the account shared with other apps. The local Codex runner, Claude Code and Antigravity CLI must be installed for their respective routes.
+
+The app checks ChatGPT, Claude subscription and Google OAuth access before submitting. It holds requests if it detects API billing or cannot verify the route. Provider overage and credit settings remain unchanged. [Account checks in Korean](docs/handoffs.md#계정-및-구독)
+
 ## Try it
 
 - **Preview** shows sample tasks with light and dark appearances without connecting an account.

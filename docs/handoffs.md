@@ -2,6 +2,21 @@
 
 2026-12-18 · [빌드](../README.md) · [인수 기준](requirements.md) · [첫 데모](demo-validation.md)
 
+## 계정 및 구독
+
+**계정 및 구독**에서 선택한 프로젝트로 실행할 때의 상태를 확인한다. 기존 로그인이 유효하면 추가 인증이 필요 없다. **로그인**은 공식 실행 도구에 인증을 맡긴다. 인증이 끝나면 선택한 프로젝트의 설정으로 다시 확인한다. 대시보드는 비밀번호, 인증 코드, OAuth 토큰을 입력받거나 저장하지 않는다. **다시 로그인**은 이 Mac의 다른 앱과 공유하는 로그인 상태에 영향을 줄 수 있다.
+
+| 담당 | 공식 경로 | 제출 전에 확인하는 항목 |
+|---|---|---|
+| Codex | [Codex App Server](https://learn.chatgpt.com/docs/app-server)의 ChatGPT 관리형 로그인 | ChatGPT 계정 유형과 지원 요금제, OpenAI 모델 제공자, 일반 사용 허용 여부 또는 남은 한도 |
+| Claude Code | [설치된 공식 실행 파일](https://code.claude.com/docs/en/legal-and-compliance)의 `claude auth login --claudeai` | Claude 구독 로그인, 직접 제공 경로, 요금제, 프로젝트의 키·제공자 설정. [구독 사용 기준](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) |
+| Gemini | [Antigravity CLI](https://antigravity.google/docs/install/?tab=cli)의 `agy login` | Google OAuth 상태, 기본 제공자 설정, Gemini 모델과 남은 한도. Google 요금제 이름은 추정하지 않는다. |
+
+- 검토와 제출 직전에 로그인과 실행 설정을 대조한다. API 키나 외부 제공자 설정이 감지되거나 구독 경로가 불명확하면 해당 단계는 실행하지 않는다. 다른 모델로 자동 재시도하지 않는다. 계정·요금제·한도 확인은 모델을 호출하지 않는다.
+- 별도 API 결제로 전환하는 기능은 없다. 서비스에서 사용자가 켜 둔 [Claude 초과 사용](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans)이나 [Antigravity 추가 크레딧](https://antigravity.google/docs/cli/credits/) 등은 각 계정의 설정을 따른다. 대시보드는 이 설정이나 외부 훅의 결제 경로를 변경하지 않는다.
+- **실계정 검증**에서 기존 로그인 세 개를 유지하고 별도 폴더에서 앱의 계정 확인과 협업 실행 코드를 호출했다. 계정 조회와 검토 중 작업 제출은 0건이었다. Claude Code와 Antigravity의 Gemini가 각각 19개와 42개를 계산했고 Codex가 두 답변을 받아 61개를 반환했다. 재시작 후에도 총 3건이었다.
+- 이번 검증에서 새로 로그인하거나 로그아웃하지 않았다. 공식 인증 페이지의 신규 동의와 개별 청구 내역은 미검증이다. 세 작업의 보고값은 입력 38,909토큰과 출력 81토큰이었다. 옵시디언 기록 요청 두 건은 별도로 확인했고 한 건은 사용량 미보고였다. 계정 유형과 과금 설정 차단은 오프라인 검사로도 확인했다.
+
 ## 일을 맡길 때
 
 프로젝트의 대화 입력창에서 직접 고르거나 자동으로 배분한다. 검색·조사는 Gemini, 문서·검토는 Claude Code, 구현은 Codex를 우선한다. 분류하기 어려운 후속 질문은 이전 담당을 우선한다. 설치된 실행 도구와 확인한 한도를 반영한다. `Enter`로 담당과 보내는 내용을 확인한 후 **맡기기**를 누른다. 한 번에 한 명만 실행한다. 한도가 미확인인 경우 직접 승인이 필요하다.
