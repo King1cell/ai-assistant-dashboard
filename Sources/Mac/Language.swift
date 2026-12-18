@@ -66,6 +66,7 @@ extension Job {
 
     var source: String {
         if let auxiliary { return auxiliary.source.id + tr(" · 부가 호출", " · Auxiliary") }
+        if let coordination { return coordination.role.label + " · " + coordination.reason }
         if let step { return tr("협업 · ", "Team · ") + "\(step.number)/\(step.count)" }
         if let delegation { return delegation.from.id + tr("에서 위임", " handoff") }
         if external { return tr("터미널에서 시작", "From Terminal") }
@@ -126,6 +127,16 @@ extension Profile {
         case "on-request": tr("요청 시 승인", "On request")
         case "never": tr("승인 요청 없음", "Never ask")
         default: approval
+        }
+    }
+}
+
+extension Coordination.Role {
+    var label: String {
+        switch self {
+        case .lead: tr("메인", "Lead")
+        case .helper: tr("위임", "Helper")
+        case .review: tr("최종 검토", "Final review")
         }
     }
 }

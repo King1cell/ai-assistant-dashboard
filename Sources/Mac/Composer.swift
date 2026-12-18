@@ -38,7 +38,9 @@ struct ChatInput: View {
             } else if state.draft.request.utf8.count > 32768 {
                 Text(tr("요청은 32KB까지 쓸 수 있어요.", "Requests are limited to 32 KB.")).foregroundStyle(Color.warning)
             } else if state.recipient == nil {
-                Text(tr("자동 배분할 비서가 없어요. 직접 선택하세요.", "No eligible assistant. Choose one manually."))
+                Text(state.draft.collaborate ?
+                     tr("메인 한도 확인 필요 · ⌘R로 새로고침하세요.", "Check lead quotas with ⌘R.") :
+                     tr("자동 배분할 비서가 없어요. 직접 선택하세요.", "No eligible assistant. Choose one manually."))
                     .foregroundStyle(Color.warning)
             } else if let active = state.active, let job = state.records.first(where: { $0.id == active }) {
                 Button { state.showJob(job) } label: {
@@ -61,6 +63,13 @@ struct ChatInput: View {
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel(tr("첨부", "Attach")).help(tr("문서 첨부", "Attach file"))
                 assistantMenu
+                if state.draft.automatic || !state.draft.assistant.personal {
+                    Toggle(isOn: $state.draft.collaborate) {
+                        Label(tr("자동 협업", "Auto team"), systemImage: state.draft.collaborate ? "checkmark.circle.fill" : "person.2")
+                    }.toggleStyle(.button).buttonStyle(.borderless)
+                        .foregroundStyle(state.draft.collaborate ? Color.brand : Color.quiet)
+                        .help(tr("메인이 필요할 때만 다른 비서에게 맡겨요.", "Let the lead delegate when useful."))
+                }
                 Spacer(minLength: 0)
                 if let agent = state.recipient, state.chat?.previousSession(for: agent) != nil {
                     Menu {
@@ -109,7 +118,8 @@ struct ChatInput: View {
                 }
             }
         } label: {
-            let title = state.draft.automatic ? automaticTitle : state.name(state.draft.assistant)
+            let title = state.draft.automatic ? automaticTitle :
+                (state.draft.collaborate ? tr("메인 · ", "Lead · ") : "") + state.name(state.draft.assistant)
             Label(title, systemImage: state.draft.automatic ? "sparkles" : state.draft.assistant.symbol)
                 .lineLimit(1).fontWeight(.medium)
         }.menuStyle(.borderlessButton).frame(maxWidth: 175, alignment: .leading)
@@ -123,7 +133,10 @@ struct ChatInput: View {
 
     private func select(_ agent: Assistant?) {
         state.draft.automatic = agent == nil
-        if let agent { state.draft.assistant = agent }
+        if let agent {
+            state.draft.assistant = agent
+            if agent.personal { state.draft.collaborate = false }
+        }
         state.draft.freshSession = false
         writing = true
     }
@@ -139,7 +152,8 @@ struct Composer: View {
             HStack {
                 Avatar(assistant: agent, picture: state.identity(agent).avatar)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(state.name(agent) + (agent == .gemini ? " · Antigravity" : "")).font(.title3.bold())
+                    Text((state.cooperating ? tr("메인 · ", "Lead · ") : "") + state.name(agent) +
+                         (agent == .gemini ? " · Antigravity" : "")).font(.title3.bold())
                     Text(state.draftPath ?? "").lineLimit(1).truncationMode(.middle).help(state.draftPath ?? "")
                         .font(.callout).foregroundStyle(Color.quiet)
                 }
@@ -177,7 +191,7 @@ struct Composer: View {
             }
             ScrollView {
                 Text(state.deliveryText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            }.frame(height: 132).background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
+            }.frame(height: state.cooperating ? 90 : 132).background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel(tr("보낼 내용", "Message preview"))
             if agent.browserChat {
                 if let destination = state.browserDestination, LocalTool.egoBrowser != nil {
@@ -202,10 +216,15 @@ struct Composer: View {
             } else if state.reviewed {
                 settings
             }
+            if state.cooperating && state.reviewed && !state.checking {
+                CooperationOptions(state: state)
+            }
             if let error = state.draftError { Text(error).foregroundStyle(Color.warning) }
             Divider()
             HStack {
-                Text(agent == .duet ? tr("자동 전송 없음", "Manual delivery") :
+                Text(state.cooperating && !state.helpers.isEmpty ?
+                     tr("최대 \(min(4, state.helpers.count + 2))회 · 재시도 없음", "Up to \(min(4, state.helpers.count + 2)) turns · No retries") :
+                     agent == .duet ? tr("자동 전송 없음", "Manual delivery") :
                         tr("1명 · 1회 실행 · 재시도 없음", "1 assistant · 1 run · No retries")).foregroundStyle(Color.quiet)
                 Spacer()
                 Button(tr("닫기", "Close")) { state.composing = false }.keyboardShortcut(.cancelAction)
@@ -221,11 +240,18 @@ struct Composer: View {
             .task { await state.review() }.onDisappear { state.closeComposer() }
     }
 
+    private var helperAllowsCommands: Bool {
+        state.helpers.contains { helper in
+            if case .command(let review) = state.participants[helper]?.route { return review.commandWildcard }
+            return false
+        }
+    }
+
     @ViewBuilder private var settings: some View {
         if let info = state.commandReview {
             InfoLine(tr("구독", "Subscription"), info.subscription)
             InfoLine(tr("실행 설정", "Settings"), [info.model, info.effort].filter { !$0.isEmpty }.joined(separator: " · "))
-            if info.commandWildcard { CommandPolicyNotice() }
+            if info.commandWildcard || helperAllowsCommands { CommandPolicyNotice() }
             else {
                 Text(tr("이미 허용한 도구는 확인 없이 실행될 수 있어요.",
                         "Tools already allowed by the provider may run without prompting."))
@@ -235,6 +261,7 @@ struct Composer: View {
             InfoLine(tr("구독", "Subscription"), profile.subscription)
             InfoLine(tr("모델", "Model"), profile.model + " · " + profile.effort)
             InfoLine(tr("권한", "Access"), profile.access + " · " + profile.approvals)
+            if helperAllowsCommands { CommandPolicyNotice() }
         }
         let limits = state.limits(for: state.draft.assistant)
         InfoLine(tr("남은 한도", "Remaining quota"), limits.isEmpty ? tr("미확인 · 직접 승인 필요", "Unknown · Confirm manually") :
@@ -252,5 +279,50 @@ struct InfoLine: View {
             Text(value).monospacedDigit().multilineTextAlignment(.trailing).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+private struct CooperationOptions: View {
+    let state: Dashboard
+
+    var body: some View {
+        let main = state.draft.assistant
+        let personal = [Assistant.dots, .muse].filter { state.participants[$0] != nil }
+        VStack(alignment: .leading, spacing: 9) {
+            Divider()
+            if state.participants[main]?.ready != true {
+                Text(tr("메인 한도 미확인 · 새로고침하거나 자동 협업을 꺼 주세요.",
+                        "Lead quota unavailable. Refresh or switch off Auto team.")).foregroundStyle(Color.warning)
+            } else {
+                Text(tr("참여 허용 · 남은 한도", "Allowed helpers · Remaining quota")).font(.headline)
+                HStack(spacing: 18) {
+                    ForEach(PlanAccess.agents.filter { $0 != main }) { agent in
+                        helper(agent)
+                    }
+                }
+                Text(tr("필요할 때만 같은 프로젝트에서 최대 2명에게 맡겨요. 답변은 메인에게 전달해요.",
+                        "Up to two helpers work in this project when needed. The lead receives their answers."))
+                    .foregroundStyle(Color.quiet)
+                if !personal.isEmpty {
+                    HStack(spacing: 18) {
+                        ForEach(personal) { helper($0) }
+                    }
+                    Text(tr("이번 요청만 허용 · 개인 비서의 기존 대화에 위임 내용이 남아요. 한도 미확인.",
+                            "This request only. Tasks stay in the assistants’ existing chats. Quota unknown."))
+                        .foregroundStyle(Color.quiet)
+                }
+            }
+        }.font(.callout).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func helper(_ agent: Assistant) -> some View {
+        let participant = state.participants[agent]
+        let enabled = participant?.ready == true
+        let label = enabled ? participant?.remaining.map { " · \($0)%" } ?? "" : tr(" · 사용 불가", " · Unavailable")
+        return Toggle(isOn: Binding(
+            get: { state.allowedHelpers.contains(agent) && enabled },
+            set: { if $0 { state.allowedHelpers.insert(agent) } else { state.allowedHelpers.remove(agent) } }
+        )) { Text(state.name(agent) + label).monospacedDigit() }
+        .toggleStyle(.checkbox).disabled(!enabled)
     }
 }

@@ -261,7 +261,8 @@ enum Screen: Equatable {
             slot = next
             var initial = Draft()
             if let last = item?.last {
-                initial.assistant = last.assistant
+                initial.assistant = last.coordination?.leader ?? last.assistant
+                initial.collaborate = last.coordination != nil
                 initial.automatic = last.automatic ?? false
             }
             draft = drafts.removeValue(forKey: next) ?? initial
@@ -306,7 +307,8 @@ enum Screen: Equatable {
 
     func disconnect(_ path: String) {
         guard canChange, path != general, path != activeProject else { return }
-        if let runningPlan, planRows(runningPlan).first?.project == path { return }
+        if let runningPlan, planRows(runningPlan).first?.project == path ||
+            records.contains(where: { $0.coordination?.group == runningPlan && $0.project == path }) { return }
         var next = workspace
         next.disconnect(path)
         if commit(next) {
@@ -486,16 +488,21 @@ enum Screen: Equatable {
 
     var recipient: Assistant? {
         guard draft.automatic else { return draft.assistant }
-        return Assistant.recommended(for: draft.request, among: candidates, previous: chat?.last.assistant)
+        let previous = chat?.last.coordination?.leader ?? chat?.last.assistant
+        if draft.collaborate {
+            let order = WorkKind.deliverable(draft.request).priority(previous: previous)
+            return order.first { candidates.contains($0) && (Limit.allowance(limits(for: $0)) ?? 0) > 0 }
+        }
+        return Assistant.recommended(for: draft.request, among: candidates, previous: previous)
     }
 
     var routingReason: String {
-        switch WorkKind(draft.request) {
+        switch draft.collaborate ? WorkKind.deliverable(draft.request) : WorkKind(draft.request) {
         case .research: return tr("조사·검색", "Research")
-        case .writing: return tr("작성·검토", "Writing and review")
+        case .writing: return tr("설계·작성·검토", "Design, writing and review")
         case .coding: return tr("코드·구현", "Implementation")
         case .followUp:
-            if let last = chat?.last, last.assistant == draft.assistant { return tr("이전 담당", "Previous assistant") }
+            if let last = chat?.last, (last.coordination?.leader ?? last.assistant) == draft.assistant { return tr("이전 담당", "Previous assistant") }
             return tr("기본 순서", "Default order")
         }
     }
@@ -544,6 +551,7 @@ enum Screen: Equatable {
 
     func reviewCommand(_ agent: Assistant, at folder: URL) async throws -> CommandReview {
         let account = try await Task.detached { try CommandReview.checkAccount(agent, at: folder) }.value
+        if agent == .gemini { gemini = account.limits }
         if agent == .claude {
             updateClaudeQuota(account.limits)
             guard !workspace.exhausted(.claude) else { throw SubscriptionIssue.exhausted }
@@ -567,6 +575,7 @@ enum Screen: Equatable {
                 let snapshot = try await reviewCommand(agent, at: URL(fileURLWithPath: path))
                 guard composing, draft.assistant == agent, draftPath == path else { return }
                 commandReview = snapshot
+                await prepareHelpers(lead: Participant(snapshot, limits: limits(for: agent)), folder: snapshot.folder)
                 return
             }
             let client = try Codex(folder: URL(fileURLWithPath: path))
@@ -575,6 +584,7 @@ enum Screen: Equatable {
             guard prepared === client, draftPath == path else { return }
             inspections[path] = snapshot
             lastCheck = snapshot
+            await prepareHelpers(lead: Participant(snapshot), folder: URL(fileURLWithPath: path))
         } catch {
             guard composing else { return }
             prepared?.close()
@@ -604,6 +614,8 @@ enum Screen: Equatable {
     }
 
     func discardReview() {
+        participants.removeAll()
+        allowedHelpers.removeAll()
         includeInstructions = false
         prior = nil
         shareable = nil
@@ -633,6 +645,8 @@ enum Screen: Equatable {
         }
     }
 
+    var participants = [Assistant: Participant]()
+    var allowedHelpers = Set<Assistant>()
     var includeInstructions = false
     var deliveryText: String {
         if let reviewing { return reviewing.proposalText(in: records) ?? "" }
@@ -657,6 +671,7 @@ enum Screen: Equatable {
         if shareAnswer && (shareable?.utf8.count ?? 0) > 65536 { return false }
         if draft.assistant.browserChat { return browserDestination != nil && LocalTool.egoBrowser != nil }
         if draft.assistant.personal { return true }
+        if cooperating && participants[draft.assistant]?.ready != true { return false }
         return !checking && reviewed && (draft.assistant != .codex || inspection?.exhausted == false)
     }
 
@@ -715,7 +730,11 @@ enum Screen: Equatable {
                 prepared = nil
                 agent = .codex(client, profile)
             } else { throw DashboardError.changed }
-            try await execute(job, message: message, agent: agent, previous: previous)
+            if cooperating {
+                try await coordinate(job, message: message, agent: agent, previous: previous)
+            } else {
+                try await execute(job, message: message, agent: agent, previous: previous)
+            }
         } catch {
             if var saved = records.first(where: { $0.id == job.id && $0.stage.active }) {
                 saved.lostContact()
@@ -753,7 +772,7 @@ enum Screen: Equatable {
                     try store.save(next)
                 }
                 workspace.submissions += 1
-                if runningPlan == nil { try reveal(row) }
+                if runningPlan == nil || row.coordination?.role == .lead { try reveal(row) }
                 else {
                     try load()
                     if chatID == row.chatID {
@@ -922,6 +941,7 @@ enum Screen: Equatable {
 
     func remove(_ job: Job) {
         guard !job.external, !job.resumable, job.stage != .requested, job.id != active else { return }
+        if let group = job.coordination?.group, group == runningPlan { return }
         if let group = job.step?.group, planRows(group).contains(where: { $0.stage == .requested || $0.stage.active }) {
             notice = tr("남은 단계를 완료하거나 거절한 뒤 삭제하세요.", "Finish or decline pending steps before deletion.")
             return
@@ -1009,5 +1029,117 @@ extension Dashboard {
         } catch {
             if identity(agent) == original { profileErrors.insert(agent) }
         }
+    }
+}
+
+// A single approved turn can branch once, then return to the same lead session.
+extension Dashboard {
+    private func coordinate(_ original: Job, message: String, agent: ReviewedAgent, previous: Job?) async throws {
+        let group = UUID()
+        let main = original.assistant
+        let allowed = helpers
+        let approved = participants
+        let folder = URL(fileURLWithPath: original.project)
+        let plan = LeadRequest(id: group, leader: main, helpers: allowed)
+        let roster = allowed.map { helper in
+            let quota = approved[helper]?.remaining.map { "\($0)% left" } ?? "unknown quota"
+            let alias = name(helper)
+            let nickname = helper.personal && alias != helper.id && message.contains(alias) ?
+                " (" + alias.filter { $0.isLetter || $0.isNumber } + ")" : ""
+            return "\(helper.id) | \(helper.specialty)\(nickname) | \(quota)"
+        }.joined(separator: "\n")
+        let reason = draft.automatic ? routingReason : tr("직접 선택", "Selected")
+        var lead = original
+        lead.coordination = Coordination(group: group, leader: main, role: .lead, reason: reason)
+        runningPlan = group
+        stopPlan = false
+        defer { runningPlan = nil }
+        do {
+            defer { agent.close() }
+            try await execute(lead, message: plan.prompt(message, roster: roster), agent: agent, previous: previous)
+        }
+        guard !allowed.isEmpty, let binding = approved[main], var first = completed(lead.id),
+              let response = first.result else { return }
+
+        var pending: Job?
+        do {
+            guard let parts = try? plan.assignments(in: response) else {
+                first.result = tr("위임 형식이나 허용 범위가 맞지 않아 추가 전송을 멈췄어요.",
+                                  "No tasks sent. The proposed assignments were invalid or outside the approved scope.")
+                update(first)
+                return
+            }
+            guard !parts.isEmpty else { return }
+            first.result = parts.map { name($0.agent) + " · " + $0.reason }.joined(separator: "\n")
+            try store?.save(first)
+            try load()
+            var answers = [String]()
+            for part in parts {
+                guard !stopPlan, !Task.isCancelled, let helper = approved[part.agent],
+                      let store, readable(original.project), workspace.includes(original.project),
+                      records.contains(first), !workspace.exhausted(main) else { throw DashboardError.blocked }
+                var job = Job(project: original.project, assistant: part.agent, stage: .sending, request: part.task)
+                job.conversation = original.chatID
+                job.automatic = original.automatic
+                job.coordination = Coordination(group: group, leader: main, role: .helper, reason: part.reason)
+                pending = job
+                switch helper.route {
+                case .personal(let destination):
+                    guard part.agent.browserChat, LocalTool.egoBrowser != nil,
+                          WebDestination(part.agent, identity: identity(part.agent)) == destination else {
+                        throw DashboardError.changed
+                    }
+                    job.created = Date()
+                    job.webDelivery = .connecting
+                    job.webFingerprint = destination.fingerprint(for: part.task)
+                    job.profile = "Ego Lite · " + part.agent.id
+                    active = job.id
+                    defer { active = nil }
+                    try store.insert(job)
+                    try load()
+                    let receipt = await EgoSession.converse(destination, text: part.task, folder: folder)
+                    try finishDelivery(job, receipt: receipt)
+                default:
+                    guard exclusion(part.agent) == nil else { throw DashboardError.blocked }
+                    let engine = try await helper.prepare(folder: folder)
+                    defer { engine.close() }
+                    guard !stopPlan, !Task.isCancelled else { return }
+                    job.created = Date()
+                    let task = "Complete only this assigned part. No further delegation. Return concise findings and evidence.\n" + part.task
+                    try await execute(job, message: task, agent: engine)
+                }
+                guard let result = completed(job.id)?.result else { throw DashboardError.noReply }
+                answers.append(result)
+            }
+            let prompt = try LeadRequest.reviewMessage(answers)
+            guard !stopPlan, !Task.isCancelled, exclusion(main) == nil, records.contains(first) else {
+                throw DashboardError.blocked
+            }
+            let final = try await binding.prepare(folder: folder, prior: first)
+            defer { final.close() }
+            guard !stopPlan, !Task.isCancelled, records.contains(first) else { return }
+            var review = Job(project: original.project, assistant: main, stage: .sending,
+                             request: tr("결과 검토 및 마무리", "Check results and finish"))
+            review.created = Date()
+            review.conversation = original.chatID
+            review.automatic = original.automatic
+            review.coordination = Coordination(group: group, leader: main, role: .review, reason: reason)
+            pending = review
+            try await execute(review, message: prompt, agent: final, previous: first)
+        } catch {
+            if let pending, var saved = records.first(where: { $0.id == pending.id && $0.stage.active }) {
+                saved.lostContact()
+                update(saved)
+            }
+            if !stopPlan {
+                notice = tr("자동 협업을 멈췄어요. 위임 내용과 응답, 계정 한도를 확인하세요.",
+                            "Collaboration paused. Check assignments, replies and account limits.")
+            }
+        }
+    }
+
+    private func completed(_ id: String) -> Job? {
+        records.first { $0.id == id && $0.stage == .finished && $0.result?.isEmpty == false &&
+            $0.stopRequested != true && ($0.toolDeclines ?? 0) == 0 }
     }
 }

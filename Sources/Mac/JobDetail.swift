@@ -185,7 +185,7 @@ struct JobActions: View {
         if allowed + denied > 0 {
             Text(tr("도구 · 이번만 허용 \(allowed) · 거절 \(denied)", "Tools · Allowed once \(allowed) · Declined \(denied)"))
                 .font(.callout).foregroundStyle(Color.quiet)
-            if denied > 0 && job.step != nil && job.stage == .finished {
+            if denied > 0 && (job.step != nil || job.coordination != nil) && job.stage == .finished {
                 Text(tr("이 답변은 자동 전달하지 않아요.", "Automatic sharing of this answer is on hold."))
                     .foregroundStyle(Color.warning)
             }

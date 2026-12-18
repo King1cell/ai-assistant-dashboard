@@ -104,8 +104,13 @@ private struct MessageView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 21) {
             HStack {
-                Spacer(minLength: 38)
-                VStack(alignment: .trailing, spacing: 8) {
+                let delegated = job.coordination.map { $0.role != .lead } ?? false
+                if !delegated { Spacer(minLength: 38) }
+                VStack(alignment: delegated ? .leading : .trailing, spacing: 8) {
+                    if let part = job.coordination, part.role == .helper {
+                        Text(state.name(part.leader) + tr("의 요청", " assigned this"))
+                            .font(.caption).foregroundStyle(Color.quiet)
+                    }
                     if let feed = job.feed {
                         Label(state.name(feed.assistant) + " · " + feed.title, systemImage: "tray.and.arrow.down")
                             .foregroundStyle(Color.brand).font(.headline)
@@ -116,7 +121,8 @@ private struct MessageView: View {
                     Text(job.request ?? job.title).font(.system(size: 15)).lineSpacing(4).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }.padding(.horizontal, 17).padding(.vertical, 12)
-                    .background(Color.messageFill, in: RoundedRectangle(cornerRadius: 18))
+                    .background(delegated ? Color.raised : Color.messageFill, in: RoundedRectangle(cornerRadius: 18))
+                if delegated { Spacer(minLength: 38) }
             }
             if job.feed?.assistant == .muse || job.assistant == .muse {
                 let posts = SocialPost.collect([job.request ?? ""])
@@ -135,7 +141,9 @@ private struct MessageView: View {
                            pose: job.stage.active ? .working : .idle, animate: job.stage.active || state.chat?.last.id == job.id)
                         .scaleEffect(0.8).frame(width: 29, height: 29)
                     Text(state.name(job.assistant)).font(.headline).lineLimit(1)
-                    if job.automatic == true {
+                    if let role = job.coordination?.role {
+                        Text(role.label).font(.caption).foregroundStyle(Color.brand)
+                    } else if job.automatic == true {
                         Text(tr("자동", "Auto")).font(.caption).foregroundStyle(Color.brand)
                             .padding(.horizontal, 6).padding(.vertical, 3).background(Color.brand.opacity(0.08), in: Capsule())
                     }

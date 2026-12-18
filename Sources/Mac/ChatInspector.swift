@@ -44,7 +44,8 @@ struct ChatInspector: View {
     @ViewBuilder private func progress(_ chat: Conversation?) -> some View {
         if let chat {
             VStack(alignment: .leading, spacing: 14) {
-                let visible = chat.turns.suffix(expanded ? chat.turns.count : 3)
+                let limit = chat.last.coordination == nil ? 3 : 4
+                let visible = chat.turns.suffix(expanded ? chat.turns.count : limit)
                 ForEach(visible.reversed()) { job in
                     Button {
                         state.selected = job.id
@@ -53,12 +54,18 @@ struct ChatInspector: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Image(systemName: job.assistant.symbol).foregroundStyle(job.stage.active ? Color.brand : Color.primary)
+                                if let role = job.coordination?.role {
+                                    Text(role.label).font(.caption).foregroundStyle(Color.brand)
+                                }
                                 if let number = job.step?.number { Text("\(number)").foregroundStyle(Color.quiet) }
                                 Text(state.name(job.assistant)).fontWeight(.medium).lineLimit(1)
                                 Spacer(minLength: 3)
                                 Status(stage: job.stage)
                             }
                             Text(job.title).foregroundStyle(Color.quiet).lineLimit(1)
+                            if let part = job.coordination, part.role != .review {
+                                Text(part.reason).foregroundStyle(Color.quiet).font(.caption).lineLimit(2)
+                            }
                             if job.stage.active {
                                 HStack {
                                     ProgressView().controlSize(.mini)
@@ -78,8 +85,8 @@ struct ChatInspector: View {
                             .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.line))
                     }.buttonStyle(.plain).help(tr("메시지 보기", "Show message"))
                 }
-                if chat.turns.count > 3 {
-                    Button(expanded ? tr("접기", "Show less") : tr("이전 작업 \(chat.turns.count - 3)건", "Earlier tasks · \(chat.turns.count - 3)")) {
+                if chat.turns.count > limit {
+                    Button(expanded ? tr("접기", "Show less") : tr("이전 작업 \(chat.turns.count - limit)건", "Earlier tasks · \(chat.turns.count - limit)")) {
                         expanded.toggle()
                     }.buttonStyle(.borderless)
                 }
