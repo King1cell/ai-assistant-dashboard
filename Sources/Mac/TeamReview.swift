@@ -9,7 +9,7 @@ import Observation
     var label: String {
         switch self {
         case .codex(_, let profile): return profile.summary
-        case .command(let review): return [review.model, review.effort].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .command(let review): return [review.subscription, review.model, review.effort].filter { !$0.isEmpty }.joined(separator: " · ")
         }
     }
 
@@ -72,7 +72,8 @@ import Observation
                 }
                 guard !closed, !Task.isCancelled else { engine.close(); return }
                 prepared[job.id] = engine
-            } catch { reasons[job.id] = tr("연결·설정 확인 필요", "Check connection and settings") }
+            } catch let issue as SubscriptionIssue { reasons[job.id] = issue.label }
+            catch { reasons[job.id] = tr("연결·설정 확인 필요", "Check connection and settings") }
         }
     }
 

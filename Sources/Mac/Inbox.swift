@@ -68,6 +68,11 @@ struct Sidebar: View {
             AgentGrid(state: state)
             if !state.sample {
                 Divider()
+                Button { state.accounts.showing = true } label: {
+                    Label(tr("계정 및 구독", "Accounts & subscriptions"), systemImage: "person.crop.circle")
+                        .frame(maxWidth: .infinity, alignment: .leading).frame(height: 26).contentShape(Rectangle())
+                }.buttonStyle(.plain).padding(.horizontal, 8).disabled(!state.canCompose || state.checking)
+                    .help(tr("계정 및 구독 ⌘,", "Accounts & subscriptions ⌘,"))
                 HStack {
                     Button { state.managing = true } label: {
                         Label(tr("프로젝트 관리", "Manage projects"), systemImage: "slider.horizontal.3")

@@ -18,6 +18,7 @@ enum Screen: Equatable {
 @Observable @MainActor final class Dashboard {
     let sample: Bool
     let briefings = BriefingCenter()
+    let accounts = Accounts()
     init(sample: Bool = false) {
         self.sample = sample
         if sample {
@@ -96,11 +97,11 @@ enum Screen: Equatable {
     var historyError: Bool {
         activityProject.map(historyErrors.contains) ?? !historyErrors.isEmpty
     }
-    var canChange: Bool { !sample && storageReady && !composing }
+    var canChange: Bool { !sample && storageReady && !composing && !accounts.showing }
     var contextPath: String? { composing ? draftPath : workspace.folder ?? general }
     var inspection: Inspection? { contextPath.flatMap { inspections[$0] } }
     var canStartChat: Bool { canChange && !managing }
-    var canCompose: Bool { !sample && storageReady && runningPlan == nil && active == nil && !composing && !managing }
+    var canCompose: Bool { !sample && storageReady && runningPlan == nil && active == nil && !composing && !managing && !accounts.showing }
     var availableProjects: [Project] { workspace.projects.filter { $0.path != general } }
     var projectName: String {
         contextPath.map(projectLabel) ?? tr("모든 프로젝트", "All projects")
@@ -550,6 +551,10 @@ enum Screen: Equatable {
             guard composing else { return }
             prepared?.close()
             prepared = nil
+            if let issue = error as? SubscriptionIssue {
+                draftError = issue.label + tr(" · 계정 및 구독을 확인하세요.", " · Check Accounts & subscriptions.")
+                return
+            }
             if prior != nil {
                 draftError = tr("세션과 실행 조건을 확인할 수 없어요. 닫고 새 세션을 선택할 수 있어요.",
                                 "Could not verify this session or settings. Close and choose a new session.")
@@ -688,7 +693,8 @@ enum Screen: Equatable {
                 saved.lostContact()
                 update(saved)
             } else {
-                draftError = tr("전송 보류 · 연결과 설정을 다시 확인해 주세요.", "On hold. Check the connection and settings.")
+                draftError = (error as? SubscriptionIssue)?.label ??
+                    tr("전송 보류 · 연결과 설정을 다시 확인해 주세요.", "On hold. Check the connection and settings.")
                 prepared?.close()
                 prepared = nil
                 commandReview = nil

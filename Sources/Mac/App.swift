@@ -23,6 +23,11 @@ import SwiftUI
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1230, height: 780)
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button(tr("계정 및 구독…", "Accounts & subscriptions…")) { dashboard.accounts.showing = true }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .disabled(!dashboard.canCompose || dashboard.checking)
+            }
             CommandGroup(replacing: .newItem) {
                 Button(tr("새 대화", "New chat")) { dashboard.compose() }
                     .keyboardShortcut("n")
@@ -40,12 +45,14 @@ struct RootView: View {
     @Bindable var state: Dashboard
     var body: some View {
         @Bindable var center = state.briefings
+        @Bindable var accounts = state.accounts
         WorkspaceView(state: state)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await state.syncProfiles(returning: true) }
         }
         .background(Color.surface)
         .sheet(isPresented: $state.composing) { Composer(state: state) }
+        .sheet(isPresented: $accounts.showing) { AccountsView(state: state) }
         .sheet(isPresented: $state.managing) { ProjectSettings(state: state) }
         .sheet(isPresented: $center.showing) { BriefingPanel(state: state) }
         .environment(\.avatarMotions, state.motions)

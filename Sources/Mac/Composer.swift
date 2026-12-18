@@ -223,6 +223,7 @@ struct Composer: View {
 
     @ViewBuilder private var settings: some View {
         if let info = state.commandReview {
+            InfoLine(tr("구독", "Subscription"), info.subscription)
             InfoLine(tr("실행 설정", "Settings"), [info.model, info.effort].filter { !$0.isEmpty }.joined(separator: " · "))
             if info.commandWildcard { CommandPolicyNotice() }
             else {
@@ -231,6 +232,7 @@ struct Composer: View {
                     .foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
             }
         } else if let profile = state.inspection?.profile {
+            InfoLine(tr("구독", "Subscription"), profile.subscription)
             InfoLine(tr("모델", "Model"), profile.model + " · " + profile.effort)
             InfoLine(tr("권한", "Access"), profile.access + " · " + profile.approvals)
         }
