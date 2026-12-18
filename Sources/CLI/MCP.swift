@@ -16,8 +16,9 @@ import Foundation
     private func review(_ text: String, _ recipients: [String]) throws -> RelayDecision {
         guard supportsReview else { return .pending }
         let key = UUID().uuidString
+        let connect = try relay.sessionScoped && !relay.store.workspace().includes(relay.folder)
         let message = """
-        \(caller.id) · \(relay.folder)
+        \(caller.id) · \(relay.folder)\(connect ? " (새 프로젝트 · 기존 대화 관찰 끔)" : "")
         \(recipients.joined(separator: "\n"))
 
         아래 원문을 각 대상에 한 번씩 보낼까요? 기존 도구 권한과 구독 한도가 적용됩니다.
@@ -95,6 +96,7 @@ import Foundation
         guard let tool = Tool.allCases.first(where: { "dashboard_" + $0.rawValue == params.text("name") }) else {
             throw DashboardError.blocked
         }
+        guard ProcessInfo.processInfo.environment["DASHBOARD_CHILD"] == nil else { throw DashboardError.blocked }
         let args = params.object("arguments")
         guard Set(args.keys) == Set(tool.properties.keys) else { throw DashboardError.blocked }
         if tool == .targets { return try await relay.targets(for: caller) }
@@ -152,7 +154,8 @@ import Foundation
                 initialized = true
             case "ping": response["result"] = Object()
             case "tools/list" where initialized:
-                response["result"] = ["tools": Tool.allCases.map(\.definition)]
+                let tools = ProcessInfo.processInfo.environment["DASHBOARD_CHILD"] == nil ? Tool.allCases : []
+                response["result"] = ["tools": tools.map(\.definition)]
             case "tools/call" where initialized:
                 do {
                     let value = try await call(params)

@@ -14,7 +14,8 @@ import Foundation
     plan FROM UUID         stdin JSON {goal,steps:[{to,task,after?}]}, 2–3 steps, one-based dependencies.
     status UUID | wait UUID | usage UUID | result UUID | cancel UUID
     config FROM            Print local client configuration for the connected project; never edits settings.
-    mcp FROM [PROJECT]     stdio MCP server. PROJECT defaults to the working directory.
+    mcp FROM [PROJECT]     stdio MCP server. An explicit PROJECT must already be connected.
+    With no PROJECT, the first handoff connects this session folder without observing other chats.
     FROM/TO: codex, claude, gemini (Antigravity only). Use a fresh UUID per request.
     Keep that UUID on timeout. Never resend, approve your own request or delegate from a worker.
     MCP with client_form asks once in the main session for the exact task and recipients.
@@ -25,6 +26,7 @@ import Foundation
     let store: Store
     let location: URL
     let folder: String
+    let sessionScoped: Bool
     typealias Review = (_ task: String, _ targets: [String]) throws -> RelayDecision
 
     static func main() async {
@@ -39,8 +41,13 @@ import Foundation
                 .deletingLastPathComponent().appendingPathComponent("DashboardData")
             guard FileManager.default.fileExists(atPath: location.appendingPathComponent("dashboard.sqlite").path)
             else { throw DashboardError.storage }
+            let sessionScoped = mcp && args.count == 2
+            var folder = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+            if sessionScoped && (folder == "/" || folder == FileManager.default.homeDirectoryForCurrentUser.path) {
+                folder = location.deletingLastPathComponent().appendingPathComponent("General").path
+            }
             let relay = try Relay(store: Store(directory: location), location: location,
-                                  folder: URL(fileURLWithPath: root).resolvingSymlinksInPath().path)
+                                  folder: folder, sessionScoped: sessionScoped)
             if mcp {
                 guard (2...3).contains(args.count), let caller = codeNames[args[1]] else { throw DashboardError.blocked }
                 try await MCP(relay: relay, caller: caller).listen()
@@ -65,6 +72,7 @@ import Foundation
 
     func doctor() throws -> Object {
         ["version": 3, "maxSteps": 3, "connected": try store.workspace().includes(folder),
+         "project": folder, "connectOnRequest": sessionScoped,
          "available": Self.codeNames.filter { $0.value.available }.keys.sorted(),
          "approval": "desktop", "retries": 0, "gemini": "Antigravity", "mcp": "stdio"]
     }
@@ -72,7 +80,9 @@ import Foundation
     func check(_ text: String, limit: Int = 32768) throws {
         guard ProcessInfo.processInfo.environment["DASHBOARD_CHILD"] == nil,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !text.contains("\0"),
-              text.utf8.count <= limit, try store.workspace().includes(folder) else { throw DashboardError.blocked }
+              text.utf8.count <= limit, try sessionScoped || store.workspace().includes(folder),
+              FileManager.default.isReadableFile(atPath: folder),
+              URL(fileURLWithPath: folder).resolvingSymlinksInPath().path == folder else { throw DashboardError.blocked }
     }
 
     func automatic(_ text: String, caller: Assistant, id: UUID?, review: Review? = nil) async throws -> Object {
@@ -93,7 +103,7 @@ import Foundation
         let title = pick.target.id + (pick.choice.map { " · \($0.model) · \($0.effort)" } ?? " · 기본 설정")
         let decision = try review?(text, [title]) ?? .pending
         let job = try store.propose(id: id, project: folder, from: caller, to: pick.target,
-                                    group: id, text: text, pick: pick, decision: decision)
+                                    group: id, text: text, pick: pick, decision: decision, connect: sessionScoped)
         return summary(job)
     }
 
@@ -128,7 +138,7 @@ import Foundation
     }
 
     func query(_ verb: String, id: UUID, caller: Assistant? = nil, seconds: Int = 0) async throws -> Object {
-        if try store.job(id.uuidString) == nil, try store.workspace().includes(folder) {
+        if try store.job(id.uuidString) == nil {
             let rows = try store.relayBatch(id, project: folder)
             guard !rows.isEmpty, caller == nil || rows.allSatisfy({ $0.delegation?.from == caller }) else { throw DashboardError.blocked }
             let until = ContinuousClock.now.advanced(by: .seconds(seconds))
@@ -142,7 +152,8 @@ import Foundation
         }
         let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
         while true {
-            guard try store.workspace().includes(folder), var job = try store.job(id.uuidString),
+            guard var job = try store.job(id.uuidString),
+                  try store.workspace().includes(folder) || (sessionScoped && job.relayConnect == true),
                   let delegation = job.delegation, caller == nil || caller == delegation.from,
                   job.project == folder else { throw DashboardError.blocked }
             if verb == "cancel", job.stage == .requested {

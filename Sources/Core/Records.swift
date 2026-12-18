@@ -50,6 +50,7 @@ struct Job: Identifiable, Codable, Equatable {
     var relayTarget: String?
     var relayAccount: Data?
     var relayApproval: RelayApproval?
+    var relayConnect: Bool?
     var step: PlanStep?
     var toolApprovals: Int?
     var toolDeclines: Int?

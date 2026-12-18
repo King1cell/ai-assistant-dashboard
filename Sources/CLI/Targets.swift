@@ -82,12 +82,11 @@ extension Relay {
         let decision = try review?(task, recipients) ?? .pending
         for index in jobs.indices { decision.apply(to: &jobs[index]) }
         try store.transaction {
-            guard try store.workspace().includes(folder) else { throw DashboardError.blocked }
             try store.reserve(id)
             for job in jobs {
                 guard let key = UUID(uuidString: job.id) else { throw DashboardError.storage }
                 try store.reserve(key)
-                try store.insert(job)
+                _ = try store.insertRelay(job, connect: sessionScoped)
             }
         }
         return batchReport(try store.relayBatch(id, project: folder), group: id)

@@ -205,8 +205,13 @@ enum Screen: Equatable {
 
     private func load() throws {
         guard let store else { throw DashboardError.storage }
+        var all = try store.jobs()
+        if all.contains(where: { $0.relayConnect == true }) {
+            workspace = try store.receiveProjects(in: workspace)
+            all = try store.jobs()
+        }
         let paths = Set(workspace.projects.map(\.path))
-        let rows = try store.jobs().filter { paths.contains($0.project) }
+        let rows = all.filter { paths.contains($0.project) }
         let own = Set(rows.filter { !$0.external && $0.assistant == .claude }.compactMap(\.thread))
         let visible = rows.filter { !$0.external || !own.contains($0.thread ?? "") }
         if records != visible { records = visible }

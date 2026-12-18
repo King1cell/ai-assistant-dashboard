@@ -80,6 +80,23 @@ extension DemoChecks {
         try require(refused.stage == .stopped && !refused.countsAsSubmission && (try? db.takeRelay(refused)) == nil,
                     "R06 refusing the main-session confirmation prevents execution")
 
+        let otherFolder = root.appendingPathComponent("Second").path
+        let firstHandoff = UUID()
+        let incoming = try db.propose(id: firstHandoff, project: otherFolder, from: .gemini, to: .codex,
+                                      group: firstHandoff, text: "코딩", pick: swift, decision: .approved, connect: true)
+        let before = try db.workspace()
+        let after = try db.receiveProjects(in: before)
+        let received = try db.job(incoming.id)
+        try require(!before.includes(otherFolder) && after.folder == before.folder && after.includes(folder) &&
+                    after.projects.first { $0.path == otherFolder }?.observing == false &&
+                    received?.project == otherFolder && received?.request == incoming.request &&
+                    received?.relayApproval == .queued, "R06 first global handoff keeps the selection, approval and chat privacy")
+        var disconnected = after
+        disconnected.disconnect(otherFolder)
+        try db.save(disconnected)
+        let refreshed = try db.receiveProjects(in: disconnected)
+        try require(!refreshed.includes(otherFolder), "R06 refreshing does not reconnect a disconnected project")
+
         let parent = UUID().uuidString
         let header = "너는 작업 일지 기록 담당이다. 옵시디언에 기록해라.\n대화록 파일 /.codex/sessions/\(parent).jsonl"
         guard var log = Auxiliary(firstMessage: header) else { throw Failure.unmet("R15 log missing") }

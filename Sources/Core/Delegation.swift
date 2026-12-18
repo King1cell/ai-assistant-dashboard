@@ -131,8 +131,37 @@ extension Store {
             .sorted { $0.id < $1.id }
     }
 
+    // The desktop owns workspace settings. Deliver the first project with its request
+    // so a second writer never replaces the user's current selection or observation flags.
+    func insertRelay(_ job: Job, connect: Bool) throws -> Job {
+        var row = job
+        if try !workspace().includes(row.project) {
+            guard connect, row.relayRoute != nil || row.relayTarget != nil else { throw DashboardError.blocked }
+            if row.stage == .requested { row.relayConnect = true }
+        }
+        try insert(row)
+        return row
+    }
+
+    func receiveProjects(in current: Workspace) throws -> Workspace {
+        var next = current
+        try transaction {
+            for var row in try jobs() where row.relayConnect == true {
+                if row.stage == .requested, row.delegation != nil, row.step == nil,
+                   row.relayRoute != nil || row.relayTarget != nil {
+                    next.add(row.project, observing: false)
+                }
+                row.relayConnect = nil
+                try save(row)
+            }
+            if next.projects != current.projects { try save(next) }
+        }
+        return next
+    }
+
     func propose(id: UUID, project: String, from: Assistant, to: Assistant,
-                 group: UUID, text: String, pick: RelayPick? = nil, decision: RelayDecision = .pending) throws -> Job {
+                 group: UUID, text: String, pick: RelayPick? = nil, decision: RelayDecision = .pending,
+                 connect: Bool = false) throws -> Job {
         var proposal = Job(id: id.uuidString, project: project, assistant: to, stage: .requested,
                            request: text, delegation: Delegation(from: from, group: group))
         if let pick {
@@ -149,14 +178,14 @@ extension Store {
               !text.contains("\0") else { throw DashboardError.blocked }
         var result = proposal
         try transaction {
-            guard try workspace().includes(project) else { throw DashboardError.blocked }
             if let saved = try job(id.uuidString) {
-                guard saved.step == nil, saved.delegation == proposal.delegation, saved.project == project,
+                guard try workspace().includes(project) || saved.relayConnect == true,
+                      saved.step == nil, saved.delegation == proposal.delegation, saved.project == project,
                       saved.assistant == to, (saved.relayRoute != nil) == (pick != nil), saved.request == text else { throw DashboardError.changed }
                 result = saved
             } else {
                 try reserve(id)
-                try insert(proposal)
+                result = try insertRelay(proposal, connect: connect)
             }
         }
         return result
@@ -169,10 +198,12 @@ extension Store {
               saved.assistant == next.assistant, saved.request == next.request,
               saved.choice == next.choice, saved.relayRoute == next.relayRoute, saved.relayTarget == next.relayTarget,
               saved.webFingerprint == next.webFingerprint, saved.relayAccount == next.relayAccount,
-              try workspace().includes(saved.project) else { throw DashboardError.changed }
+              try workspace().includes(saved.project) || (next.stage == .stopped && saved.relayConnect == true)
+        else { throw DashboardError.changed }
         if next.stage == .sending { try verifyInputs(next) }
         var confirmed = next
         confirmed.relayApproval = nil
+        confirmed.relayConnect = nil
         try save(confirmed)
     }
 }
