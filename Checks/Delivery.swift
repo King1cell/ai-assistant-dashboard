@@ -21,8 +21,8 @@ import Foundation
     func request(_ method: String, _ params: Object) async throws -> Object {
         requests.append(method)
         switch method {
-        case "account/read": return ["account": ["type": "chatgpt"]]
-        case "account/rateLimits/read": return [:]
+        case "account/read": return ["account": ["type": "chatgpt", "planType": "plus"]]
+        case "account/rateLimits/read": return ["ordinaryUsageAllowed": true]
         case "config/read": return ["config": ["model": model]]
         case "thread/start", "thread/resume":
             let turns = method == "thread/start" ? [] : [["id": "example-turn"]]

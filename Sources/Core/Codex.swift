@@ -6,13 +6,15 @@ struct Profile: Equatable {
     let effort: String
     let sandbox: String
     let approval: String
-    var summary: String { [model, effort, sandbox, approval].joined(separator: " · ") }
+    let subscription: String
+    var summary: String { [subscription, model, effort, sandbox, approval].joined(separator: " · ") }
 
-    init(thread: Object, account: Object, folder: URL) throws {
+    init(thread: Object, subscription: String, folder: URL) throws {
         guard let model = thread.text("model"), let effort = thread.text("reasoningEffort"),
               let sandbox = thread.object("sandbox").text("type"), let approval = thread.text("approvalPolicy"),
-              thread.text("cwd") == folder.path, account.text("type") == "chatgpt",
+              thread.text("cwd") == folder.path,
               thread.text("modelProvider") == "openai" else { throw DashboardError.blocked }
+        self.subscription = subscription
         self.model = model
         self.effort = effort
         self.sandbox = sandbox
@@ -26,6 +28,7 @@ struct Inspection {
     var limits: [Limit] = []
     var exhausted = false
     var checked = Date()
+    var subscription: Result<String, SubscriptionIssue> = .failure(.unverified)
 }
 
 struct Permission {
@@ -59,15 +62,24 @@ struct Permission {
     private var submitted = false
     private var previous: Job?
 
-    private func snapshot() async throws -> (Inspection, Object, Data) {
+    private func snapshot() async throws -> (Inspection, Data) {
+        try PlanAccess.checkEnvironment(.codex)
         let account = try await rpc.request("account/read", [:]).object("account")
         let config = try await rpc.request("config/read", ["cwd": folder.path]).object("config")
-        let quota = (try? await rpc.request("account/rateLimits/read", [:])) ?? [:]
+        let quota: Object
+        if account.text("type") == "chatgpt" {
+            quota = (try? await rpc.request("account/rateLimits/read", [:])) ?? [:]
+        } else { quota = [:] }
         var info = Inspection(model: config.text("model"), limits: Limit.codex(quota))
         info.exhausted = quota["ordinaryUsageAllowed"] as? Bool == false || info.limits.contains { $0.remaining == 0 }
+        do { info.subscription = .success(try PlanAccess.codex(account: account, config: config, quota: quota)) }
+        catch let issue as SubscriptionIssue {
+            info.subscription = .failure(issue)
+            if issue == .exhausted { info.exhausted = true }
+        }
         let bytes = try JSONSerialization.data(withJSONObject: ["settings": config, "account": account],
                                                 options: [.sortedKeys])
-        return (info, account, Data(SHA256.hash(data: bytes)))
+        return (info, Data(SHA256.hash(data: bytes)))
     }
 
     // Browsing and quota refresh never open a thread, even an ephemeral one.
@@ -80,8 +92,8 @@ struct Permission {
     func prepare(resuming prior: Job? = nil) async throws -> Inspection {
         guard threadID.isEmpty else { throw DashboardError.blocked }
         try await rpc.initialize()
-        let (snapshot, account, fingerprint) = try await snapshot()
-        guard account.text("type") == "chatgpt", !snapshot.exhausted else { throw DashboardError.blocked }
+        let (snapshot, fingerprint) = try await snapshot()
+        let subscription = try snapshot.subscription.get()
         let response: Object
         if let prior {
             guard prior.project == folder.path, prior.assistant == .codex, !prior.external,
@@ -99,7 +111,7 @@ struct Permission {
         guard let id = response.object("thread").text("id") else { throw DashboardError.connection }
         threadID = id
         var info = snapshot
-        info.profile = try Profile(thread: response, account: account, folder: folder)
+        info.profile = try Profile(thread: response, subscription: subscription, folder: folder)
         reviewed = info.profile
         approvedSettings = fingerprint
         return info
@@ -138,8 +150,9 @@ struct Permission {
         guard !submitted, !threadID.isEmpty, reviewed == expected, draft.assistant == .codex else { throw DashboardError.blocked }
         if let previous, previous.chatID != draft.chatID { throw DashboardError.changed }
         submitted = true
-        let (live, _, fingerprint) = try await snapshot()
-        guard fingerprint == approvedSettings, !live.exhausted, folder.path == draft.project
+        let (live, fingerprint) = try await snapshot()
+        guard try live.subscription.get() == expected.subscription, fingerprint == approvedSettings,
+              !live.exhausted, folder.path == draft.project
         else { throw DashboardError.changed }
         var job = draft
         job.profile = expected.summary

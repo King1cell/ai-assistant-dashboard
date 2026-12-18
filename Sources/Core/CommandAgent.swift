@@ -8,16 +8,20 @@ struct CommandReview: Equatable {
     let model: String
     let effort: String
     let settings: Data
+    let subscription: String
     var commandWildcard = false
 
     static func inspect(_ assistant: Assistant, at folder: URL) throws -> Self {
+        try checkAccount(assistant, at: folder).review
+    }
+
+    // Quota percentages can change between review and send. Compare the identity and policy only.
+    static func checkAccount(_ assistant: Assistant, at folder: URL) throws -> (review: Self, limits: [Limit]) {
+        try PlanAccess.checkEnvironment(assistant)
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch assistant {
         case .claude:
             guard let url = LocalTool.claude else { throw DashboardError.connection }
-            let status = try query(url, ["auth", "status", "--json"], at: folder)
-            guard status["loggedIn"] as? Bool == true, status.text("authMethod") == "claude.ai",
-                  status.text("apiProvider") == "firstParty" else { throw DashboardError.blocked }
             var model: String?
             var effort = ""
             var hash = SHA256()
@@ -27,21 +31,21 @@ struct CommandReview: Equatable {
                 let bytes = try Data(contentsOf: config)
                 hash.update(data: bytes)
                 guard let values = try JSONSerialization.jsonObject(with: bytes) as? Object else { throw DashboardError.changed }
+                try PlanAccess.checkClaudeSettings(values)
                 model = values.text("model") ?? model
                 effort = values.text("effortLevel") ?? effort
             }
+            let status = try query(url, ["auth", "status", "--json"], at: folder, loginStatus: true)
+            let subscription = try PlanAccess.claude(status)
+            // Bind review to this login without retaining the address or organization.
+            let identity = ["email", "orgId", "planTier"].compactMap { status.text($0) }
+            hash.update(data: try JSONEncoder().encode(identity))
             model = ProcessInfo.processInfo.environment["ANTHROPIC_MODEL"] ?? model
-            return Self(assistant: assistant, folder: folder, executable: url, model: model ?? "Claude Code",
-                        effort: effort, settings: Data(hash.finalize()))
+            let review = Self(assistant: assistant, folder: folder, executable: url, model: model ?? "Claude Code",
+                              effort: effort, settings: Data(hash.finalize()), subscription: subscription)
+            return (review, [])
         case .gemini:
             guard let url = LocalTool.antigravity else { throw DashboardError.connection }
-            let envelope = try query(url, ["--print", "/model", "--output-format", "json"], at: folder)
-            let command = envelope.object("command")
-            let info = command.object("data")
-            guard command.text("name") == "model", envelope["num_turns"] as? Int == 0,
-                  let model = info.text("id"), model.lowercased().hasPrefix("gemini-"),
-                  !((try? Limit.gemini(folder: folder)) ?? []).contains(where: { $0.remaining == 0 })
-            else { throw DashboardError.blocked }
             // A pre-authorized command may never reach the ACP permission handler.
             // Compare only the relevant policy, excluding unrelated workspace history.
             let file = home.appendingPathComponent(".gemini/antigravity-cli/settings.json")
@@ -49,18 +53,42 @@ struct CommandReview: Equatable {
             if FileManager.default.fileExists(atPath: file.path) {
                 guard let values = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? Object
                 else { throw DashboardError.changed }
+                try PlanAccess.checkAntigravitySettings(values)
                 policy = values.filter { ["permissions", "agentMode", "toolPermission"].contains($0.key) }
             }
-            let bytes = try JSONSerialization.data(withJSONObject: policy, options: .sortedKeys)
+            let login = try run(url, ["login", "--status"], at: folder)
+            guard login.status == 0 else { throw SubscriptionIssue.signedOut }
+            let line = String(decoding: login.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            try PlanAccess.googleLogin(line)
+            let limits = try Limit.gemini(folder: folder)
+            try PlanAccess.checkGeminiQuota(limits)
+            let envelope = try query(url, ["--print", "/model", "--output-format", "json"], at: folder)
+            let command = envelope.object("command")
+            let info = command.object("data")
+            guard command.text("name") == "model", envelope["num_turns"] as? Int == 0,
+                  let model = info.text("id"), model.lowercased().hasPrefix("gemini-")
+            else { throw SubscriptionIssue.unverified }
+            var hash = SHA256()
+            hash.update(data: login.data)
+            hash.update(data: try JSONSerialization.data(withJSONObject: policy, options: .sortedKeys))
             let allowed = policy.object("permissions")["allow"] as? [String] ?? []
-            return Self(assistant: assistant, folder: folder, executable: url, model: model,
-                        effort: info.text("effort") ?? "", settings: Data(SHA256.hash(data: bytes)),
-                        commandWildcard: allowed.contains("command(*)"))
+            let review = Self(assistant: assistant, folder: folder, executable: url, model: model,
+                              effort: info.text("effort") ?? "", settings: Data(hash.finalize()),
+                              subscription: "Google · Antigravity", commandWildcard: allowed.contains("command(*)"))
+            return (review, limits)
         default: throw DashboardError.blocked
         }
     }
 
-    private static func query(_ url: URL, _ arguments: [String], at folder: URL) throws -> Object {
+    private static func query(_ url: URL, _ arguments: [String], at folder: URL, loginStatus: Bool = false) throws -> Object {
+        let result = try run(url, arguments, at: folder)
+        guard let response = try JSONSerialization.jsonObject(with: result.data) as? Object else { throw DashboardError.connection }
+        if loginStatus, response["loggedIn"] as? Bool == false { throw SubscriptionIssue.signedOut }
+        guard result.status == 0 else { throw DashboardError.connection }
+        return response
+    }
+
+    private static func run(_ url: URL, _ arguments: [String], at folder: URL) throws -> (data: Data, status: Int32) {
         let process = LocalTool.process(url, arguments, folder: folder)
         let output = Pipe()
         process.standardOutput = output
@@ -71,9 +99,7 @@ struct CommandReview: Equatable {
         }
         let data = try output.fileHandleForReading.readToEnd() ?? Data()
         process.waitUntilExit()
-        guard process.terminationStatus == 0,
-              let response = try JSONSerialization.jsonObject(with: data) as? Object else { throw DashboardError.connection }
-        return response
+        return (data, process.terminationStatus)
     }
 }
 
@@ -112,7 +138,7 @@ struct CommandReview: Equatable {
             job.resumed = true
         }
         let claude = check.assistant == .claude
-        job.profile = [claude ? "Claude Code" : "Antigravity", check.model, check.effort]
+        job.profile = [check.subscription, check.model, check.effort]
             .filter { !$0.isEmpty }.joined(separator: " · ")
         job.messageDigest = Data(SHA256.hash(data: Data(text.utf8)))
         let session = prior?.thread?.lowercased() ?? UUID().uuidString.lowercased()
