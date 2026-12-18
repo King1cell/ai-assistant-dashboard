@@ -1,6 +1,6 @@
 import Foundation
 
-// Only the manually selected lead carries a choice. Gemini exposes each level as a model ID.
+// A choice is scoped to one execution. Gemini exposes each level as a model ID.
 struct ModelChoice: Codable, Equatable {
     static let levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     let agent: Assistant
@@ -13,6 +13,8 @@ struct ModelChoice: Codable, Equatable {
         }
         return model
     }
+
+    var scoreKey: String? { BenchmarkBoard.key(base, effort: effort) }
 
     func validate(for assistant: Assistant) throws {
         guard agent == assistant, !agent.personal, model.utf8.count <= 100,
@@ -38,6 +40,17 @@ struct ModelOption: Identifiable, Equatable {
     func selection(_ level: String) -> ModelChoice {
         let model = agent == .gemini && !level.isEmpty ? base + "-" + level : base
         return ModelChoice(agent: agent, model: model, effort: level)
+    }
+
+    var configurations: [ModelChoice] { efforts.map(selection) }
+
+    func available(with limits: [Limit]) -> [ModelChoice] {
+        configurations.filter { (Limit.allowance(limits, model: $0.model) ?? 0) > 0 }
+    }
+
+    func supports(_ choice: ModelChoice) -> Bool {
+        agent == choice.agent && base == choice.base &&
+            (efforts.isEmpty ? choice.effort.isEmpty : efforts.contains(choice.effort))
     }
 
     // Query only catalogs, never send a user turn. Avoid inspecting unconnected providers.

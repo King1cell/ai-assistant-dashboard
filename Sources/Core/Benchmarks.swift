@@ -102,19 +102,40 @@ struct BenchmarkSet: Codable {
     // Optional for caches created before per-configuration MCP lookups.
     var profiles: [String: BenchLeaderProfile]?
 
-    func comparison(_ kind: WorkKind, candidates: [Assistant: ModelSettings]) -> (source: BenchmarkSource, scores: [Assistant: Double])? {
-        if let metric = kind.metric, let profiles {
-            let matching = candidates.compactMapValues { model -> BenchLeaderProfile? in
-                guard let key = BenchLeaderProfile.key(for: model), let profile = profiles[key],
-                      profile.checked.timeIntervalSinceNow > -7 * 86400, profile.scores[metric] != nil else { return nil }
-                return profile
+    var unpublished: [String: Date]?
+
+    struct Match {
+        let choice: ModelChoice
+        let source: BenchmarkSource
+        let score: Double
+    }
+
+    func ranked(_ kind: WorkKind, choices: [ModelChoice]) -> [Match] {
+        let keyed = choices.compactMap { choice in choice.scoreKey.map { ($0, choice) } }
+        let order = kind.priority(previous: nil)
+        func comparable(_ source: BenchmarkSource, _ scores: [String: Double]) -> [Match] {
+            let matches = keyed.compactMap { key, choice in
+                scores[key].map { Match(choice: choice, source: source, score: $0) }
             }
-            // A failed refresh of one model must never mix different releases.
-            for profile in matching.values {
-                let scores = matching.filter {
-                    $0.value.version == profile.version && $0.value.published == profile.published
-                }.compactMapValues { $0.scores[metric] }
-                if scores.count >= 2 { return (.benchLeader, scores) }
+            // Multiple effort levels of one model do not constitute two independent models.
+            guard Set(matches.map { $0.choice.base }).count >= 2 else { return [] }
+            func tie(_ item: Match) -> (Int, Int, String) {
+                let c = item.choice
+                return (order.firstIndex(of: c.agent) ?? order.count,
+                        ModelChoice.levels.firstIndex(of: c.effort) ?? Int.max, c.model)
+            }
+            return matches.sorted { $0.score == $1.score ? tie($0) < tie($1) : $0.score > $1.score }
+        }
+        if let metric = kind.metric, let profiles {
+            var releases = [String: [String: Double]]()
+            for (key, _) in keyed {
+                guard let profile = profiles[key], profile.checked.timeIntervalSinceNow > -7 * 86400,
+                      let score = profile.scores[metric] else { continue }
+                releases[profile.published + "/" + profile.version, default: [:]][key] = score
+            }
+            for release in releases.keys.sorted(by: >) {
+                let matches = comparable(.benchLeader, releases[release] ?? [:])
+                if !matches.isEmpty { return matches }
             }
         }
         let source: BenchmarkSource
@@ -124,13 +145,9 @@ struct BenchmarkSet: Codable {
         case .design: source = .webdev
         case .writing: source = .text
         case .vision: source = .vision
-        default: return nil
+        default: return []
         }
-        guard let board = boards[source], board.checked.timeIntervalSinceNow > -7 * 86400 else { return nil }
-        let scores = candidates.compactMapValues { settings -> Double? in
-            guard let key = BenchmarkBoard.key(settings.modelID, effort: settings.effort) else { return nil }
-            return board.scores[key]
-        }
-        return scores.count >= 2 ? (source, scores) : nil
+        guard let board = boards[source], board.checked.timeIntervalSinceNow > -7 * 86400 else { return [] }
+        return comparable(source, board.scores)
     }
 }

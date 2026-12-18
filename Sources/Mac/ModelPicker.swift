@@ -247,24 +247,12 @@ struct ModelPicker: View {
     }
 
     private func load(force: Bool = false) async {
-        guard let path = state.draftPath, !loading else { return }
+        guard state.draftPath != nil, !loading else { return }
         loading = true
         defer { loading = false }
         while state.checking {
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
         }
         await state.loadModels(force: force)
-        guard !Task.isCancelled, state.draftPath == path else { return }
-        let folder = URL(fileURLWithPath: path)
-        let connected = PlanAccess.agents.filter { state.models[$0]?.settings != nil }
-        await withTaskGroup(of: (Assistant, [ModelOption]).self) { group in
-            for agent in connected where catalog[agent]?.isEmpty != false {
-                group.addTask { (agent, (try? await ModelOption.load(agent, folder: folder)) ?? []) }
-            }
-            for await (agent, options) in group {
-                guard !Task.isCancelled, path == state.draftPath else { return }
-                state.modelOptions[agent] = options
-            }
-        }
     }
 }

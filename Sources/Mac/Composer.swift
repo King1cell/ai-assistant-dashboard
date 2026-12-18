@@ -15,11 +15,11 @@ struct ChatInput: View {
     @State private var planning = false
     @State private var choosing = false
 
-    private var ready: Bool {
-        state.canCompose && !state.checking && state.draft.valid && state.recipient != nil
-    }
-
     var body: some View {
+        let route = state.draft.automatic ? state.automaticRoute : nil
+        let recipient = state.draft.automatic ? route?.agent : state.draft.assistant
+        let ready = state.canCompose && !state.checking && state.draft.valid && recipient != nil
+        let automaticTitle = state.draft.valid ? route.map { tr("자동 · ", "Auto · ") + ($0.choice?.title ?? $0.agent.id) } : nil
         VStack(alignment: .leading, spacing: 12) {
             if let file = state.draft.attachment {
                 HStack {
@@ -38,7 +38,7 @@ struct ChatInput: View {
                 Text(error).foregroundStyle(Color.warning)
             } else if state.draft.request.utf8.count > 32768 {
                 Text(tr("요청은 32KB까지 쓸 수 있어요.", "Requests are limited to 32 KB.")).foregroundStyle(Color.warning)
-            } else if state.recipient == nil {
+            } else if recipient == nil {
                 if state.checking {
                     Text(tr("모델과 한도 확인 중…", "Checking models and quotas…")).foregroundStyle(Color.quiet)
                 } else {
@@ -65,7 +65,7 @@ struct ChatInput: View {
                         .background(Color.primary.opacity(0.055), in: Circle())
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel(tr("첨부", "Attach")).help(tr("문서 첨부", "Attach file"))
-                assistantMenu
+                assistantMenu(automaticTitle: automaticTitle ?? tr("자동 배분", "Auto assign"))
                 if state.draft.automatic || !state.draft.assistant.personal {
                     Toggle(isOn: $state.draft.collaborate) {
                         Label(tr("자동 협업", "Auto team"), systemImage: state.draft.collaborate ? "checkmark.circle.fill" : "person.2")
@@ -74,7 +74,7 @@ struct ChatInput: View {
                         .help(tr("메인이 필요할 때만 다른 비서에게 맡겨요.", "Let the lead delegate when useful."))
                 }
                 Spacer(minLength: 0)
-                if let agent = state.recipient, state.chat?.previousSession(for: agent) != nil {
+                if let agent = recipient, state.chat?.previousSession(for: agent) != nil {
                     Menu {
                         Button(tr("세션 이어서", "Resume session")) { state.draft.freshSession = false }
                         Button(tr("새 세션", "New session")) { state.draft.freshSession = true }
@@ -104,7 +104,7 @@ struct ChatInput: View {
             .sheet(isPresented: $planning) { PlanEditor(state: state) }
     }
 
-    private var assistantMenu: some View {
+    private func assistantMenu(automaticTitle: String) -> some View {
         Button { choosing = true } label: {
             let title = state.draft.automatic ? automaticTitle :
                 (state.draft.collaborate ? tr("메인 · ", "Lead · ") : "") + manualTitle
@@ -126,11 +126,6 @@ struct ChatInput: View {
 
     private var manualTitle: String {
         state.draft.choice?.title ?? state.models[state.draft.assistant]?.settings?.title ?? state.name(state.draft.assistant)
-    }
-
-    private var automaticTitle: String {
-        guard state.draft.valid, let agent = state.recipient else { return tr("자동 배분", "Auto assign") }
-        return tr("자동 · ", "Auto · ") + agent.id
     }
 
     private func select(_ agent: Assistant?) {
@@ -316,8 +311,10 @@ private struct CooperationOptions: View {
 
     private func helper(_ agent: Assistant) -> some View {
         let participant = state.participants[agent]
-        let enabled = participant?.ready == true
-        let label = enabled ? participant?.remaining.map { "\($0)%" } ?? "" : tr("사용 불가", "Unavailable")
+        let enabled = state.helperReady(agent)
+        let label = enabled ? state.helperAllowance(agent).map {
+            state.draft.automatic ? tr("최대 \($0)%", "Up to \($0)%") : "\($0)%"
+        } ?? "" : tr("사용 불가", "Unavailable")
         return Toggle(isOn: Binding(
             get: { state.allowedHelpers.contains(agent) && enabled },
             set: { if $0 { state.allowedHelpers.insert(agent) } else { state.allowedHelpers.remove(agent) } }
@@ -326,11 +323,13 @@ private struct CooperationOptions: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(state.name(agent)).fontWeight(.medium)
-                        Text(settings.title).foregroundStyle(Color.quiet)
+                        Text(state.draft.automatic ? tr("작업별 모델·강도 자동", "Auto model & effort") : settings.title)
+                            .foregroundStyle(Color.quiet)
                         Spacer()
                         Text(label).monospacedDigit()
                     }
-                    Text(settings.detail).foregroundStyle(settings.commandWildcard ? Color.warning : Color.quiet)
+                    Text(state.draft.automatic ? settings.access : settings.detail)
+                        .foregroundStyle(settings.commandWildcard ? Color.warning : Color.quiet)
                 }.fixedSize(horizontal: false, vertical: true)
             } else { Text(state.name(agent) + (label.isEmpty ? "" : " · " + label)).monospacedDigit() }
         }

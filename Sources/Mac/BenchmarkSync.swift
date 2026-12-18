@@ -68,11 +68,42 @@ private final class BenchmarkHTTP: NSObject, URLSessionTaskDelegate {
         return bytes
     }
 
-    static func profile(_ id: String) async throws -> BenchLeaderProfile {
+    // Discover published configurations before fetching scores. Keep one MCP request in flight.
+    static func profiles(for due: Set<String>) async -> (found: [String: BenchLeaderProfile], missing: Set<String>) {
         let session = session()
         defer { session.invalidateAndCancel() }
-        let bytes = try await download(BenchLeaderProfile.request(for: id), using: session)
-        return try BenchLeaderProfile.read(bytes, for: id)
+        var found = [String: BenchLeaderProfile]()
+        var missing = Set<String>()
+        var published = Set<String>()
+        func discover(_ query: String, _ wanted: Set<String>) async throws {
+            let bytes = try await download(BenchLeaderProfile.search(query), using: session)
+            let result = try BenchLeaderProfile.configurations(bytes, query: query)
+            published.formUnion(wanted.intersection(result.keys))
+            let unmatched = wanted.subtracting(result.keys)
+            if !result.truncated { missing.formUnion(unmatched); return }
+            // A family may exceed the search limit. Check omitted models by exact ID.
+            let omitted = Dictionary(grouping: unmatched) { String($0.prefix { $0 != "@" }) }
+            for (id, keys) in omitted where id != query {
+                try Task.checkCancellation()
+                try await discover(id, Set(keys))
+            }
+        }
+        let families = Dictionary(grouping: due) { $0.split(separator: "-").prefix(2).joined(separator: "-") }
+        for (family, keys) in families {
+            if Task.isCancelled { break }
+            try? await discover(family, Set(keys))
+        }
+        var keys = published.sorted().makeIterator()
+        while !Task.isCancelled, let first = keys.next() {
+            let second = keys.next()
+            do {
+                let request = try BenchLeaderProfile.request(for: first, pairedWith: second)
+                let bytes = try await download(request, using: session)
+                let scores = try BenchLeaderProfile.read(bytes, for: first, pairedWith: second)
+                found.merge(scores) { _, new in new }
+            } catch { continue } // Keep the last valid release for this pair.
+        }
+        return (found, missing)
     }
 
     static func fetch(_ source: BenchmarkSource, key: String? = nil) async throws -> BenchmarkBoard {
@@ -109,8 +140,8 @@ private final class BenchmarkHTTP: NSObject, URLSessionTaskDelegate {
         models.compactMap { data.profiles?[$0] }.filter { $0.checked.timeIntervalSinceNow > -7 * 86400 }
     }
 
-    func use(_ settings: [ModelSettings]) {
-        let ids = Set(settings.compactMap(BenchLeaderProfile.key))
+    func use(_ options: [Assistant: [ModelOption]]) {
+        let ids = Set(options.values.joined().flatMap(\.configurations).compactMap(BenchLeaderProfile.key))
         guard models != ids else { return }
         models = ids
         next = .distantPast
@@ -139,20 +170,19 @@ private final class BenchmarkHTTP: NSObject, URLSessionTaskDelegate {
         var updated = data
         next = Date().addingTimeInterval(86400)
         var profiles = (updated.profiles ?? [:]).filter { $0.value.checked.timeIntervalSinceNow > -7 * 86400 }
-        let due = requested.filter { force || (profiles[$0]?.checked ?? .distantPast).timeIntervalSinceNow <= -86400 }
-        await withTaskGroup(of: (String, BenchLeaderProfile?).self) { group in
-            for id in due {
-                group.addTask { (id, try? await BenchmarkHTTP.profile(id)) }
-            }
-            for await (id, result) in group {
-                if let result { profiles[id] = result }
-                else if !failed.contains(BenchmarkSource.benchLeader.title) { failed.append(BenchmarkSource.benchLeader.title) }
-            }
+        var missing = (updated.unpublished ?? [:]).filter { $0.value.timeIntervalSinceNow > -86400 }
+        let due = requested.filter { force || (missing[$0] == nil && (profiles[$0]?.checked ?? .distantPast).timeIntervalSinceNow <= -86400) }
+        if !due.isEmpty {
+            let result = await BenchmarkHTTP.profiles(for: due)
+            guard !Task.isCancelled else { return }
+            if result.found.count + result.missing.count != due.count { failed.append(BenchmarkSource.benchLeader.title) }
+            for key in result.missing { missing[key] = Date(); profiles[key] = nil }
+            for (key, profile) in result.found { profiles[key] = profile; missing[key] = nil }
         }
-        guard !Task.isCancelled else { return }
+        updated.unpublished = missing
         updated.profiles = profiles
         for id in requested {
-            if let last = profiles[id]?.checked, last.timeIntervalSinceNow > -86400 {
+            if let last = profiles[id]?.checked ?? missing[id], last.timeIntervalSinceNow > -86400 {
                 next = min(next, last.addingTimeInterval(86400))
             }
         }

@@ -5,8 +5,8 @@ struct CommandReview: Equatable {
     let assistant: Assistant
     let folder: URL
     let executable: URL
-    let model: String
-    let effort: String
+    var model: String
+    var effort: String
     let settings: Data
     let subscription: String
     var commandWildcard = false

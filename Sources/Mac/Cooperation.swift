@@ -8,7 +8,7 @@ struct Participant {
         case personal(WebDestination)
     }
     let route: Route
-    let limits: [Limit]
+    var limits: [Limit]
     let settings: ModelSettings?
 
     var remaining: Int? { Limit.allowance(limits, model: settings?.model) }
@@ -52,17 +52,32 @@ struct Participant {
     }
 
     // Recheck every automatic submission. A changed account or route never gets a fallback.
-    @MainActor func prepare(folder: URL, prior: Job? = nil) async throws -> ReviewedAgent {
+    @MainActor func prepare(folder: URL, prior: Job? = nil, choice: ModelChoice? = nil) async throws -> ReviewedAgent {
+        if let choice {
+            guard choice.agent == settings?.agent,
+                  try await ModelOption.load(choice.agent, folder: folder).contains(where: { $0.supports(choice) })
+            else { throw DashboardError.changed }
+        }
         switch route {
         case .codex(let settings):
             let client = try Codex(folder: folder)
             do {
-                let snapshot = try await client.prepare(resuming: prior, choice: prior?.choice)
+                var expected = self.settings
+                if let choice {
+                    expected?.model = choice.model
+                    expected?.effort = choice.effort
+                }
+                let snapshot = try await client.prepare(resuming: prior, choice: choice ?? prior?.choice)
                 guard snapshot.accountSettings == settings, let profile = snapshot.profile,
-                      Participant(snapshot)?.ready == true, ModelSettings(profile) == self.settings else { throw DashboardError.changed }
+                      Participant(snapshot)?.ready == true, ModelSettings(profile) == expected else { throw DashboardError.changed }
                 return .codex(client, profile)
             } catch { client.close(); throw error }
-        case .command(let approved):
+        case .command(var approved):
+            if let choice {
+                approved.model = choice.model
+                approved.effort = choice.effort
+                approved.choice = choice
+            }
             guard let now = await Self.check(approved.assistant, folder: folder, choice: approved.choice), now.ready,
                   case .command(let current) = now.route, approved == current else { throw DashboardError.changed }
             return .command(approved)
@@ -86,8 +101,22 @@ extension Assistant {
 
 extension Dashboard {
     var cooperating: Bool { draft.collaborate && reviewing == nil && !draft.assistant.personal }
+    // A model-specific cap on the desktop default must not hide other eligible models.
+    func helperAllowance(_ agent: Assistant) -> Int? {
+        guard let participant = participants[agent], !agent.personal, exclusion(agent) == nil else { return nil }
+        guard draft.automatic, let options = modelOptions[agent], !options.isEmpty else { return participant.remaining }
+        return options.compactMap { option in
+            Limit.allowance(participant.limits, model: option.base)
+        }.max()
+    }
+
+    func helperReady(_ agent: Assistant) -> Bool {
+        if agent.personal { return participants[agent]?.ready == true }
+        return (helperAllowance(agent) ?? 0) > 0
+    }
+
     var helpers: [Assistant] {
-        Assistant.allCases.filter { $0 != draft.assistant && participants[$0]?.ready == true && allowedHelpers.contains($0) }
+        Assistant.allCases.filter { $0 != draft.assistant && allowedHelpers.contains($0) && helperReady($0) }
     }
 
     func prepareHelpers(lead: Participant?, folder: URL) async {
@@ -110,7 +139,14 @@ extension Dashboard {
             }
         }
         participants = options
-        allowedHelpers = Set(others.filter { options[$0]?.ready == true })
+        allowedHelpers = Set(others.filter { helperReady($0) })
+    }
+}
+
+extension BenchmarkSet.Match {
+    func reason(_ kind: WorkKind) -> String {
+        let name = source == .benchLeader ? source.title + " · " + kind.label : source.title
+        return name + " · " + score.formatted(.number.precision(.fractionLength(0...2)))
     }
 }
 

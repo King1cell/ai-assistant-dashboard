@@ -39,7 +39,7 @@ enum Screen: Equatable {
     private var inspections: [String: Inspection] = [:]
     private var catalogPath: String?
     private var catalog = [Assistant: Participant]()
-    var modelOptions = [Assistant: [ModelOption]]()
+    private(set) var modelOptions = [Assistant: [ModelOption]]()
     var models: [Assistant: Participant] { draftPath == catalogPath ? catalog : [:] }
     private struct Slot: Hashable {
         let path: String
@@ -416,6 +416,7 @@ enum Screen: Equatable {
 
     func updateClaudeQuota(_ limits: [Limit]) {
         claude = limits
+        catalog[.claude]?.limits = limits
         workspace.recordQuota(limits, for: .claude)
         do { try store?.save(workspace) } catch { storageError() }
     }
@@ -437,7 +438,6 @@ enum Screen: Equatable {
         let result = await Participant.check(.codex, folder: URL(fileURLWithPath: path), verifyAccess: true)
         guard !Task.isCancelled, path == draftPath, path == catalogPath else { return }
         catalog[.codex] = result
-        benchmarks.use(catalog.values.compactMap(\.settings))
     }
 
     private func inspectModels(at path: String) async {
@@ -456,16 +456,24 @@ enum Screen: Equatable {
         if googleLimits == nil, LocalTool.antigravity != nil {
             googleLimits = await Task.detached { try? Limit.gemini(folder: folder) }.value
         }
+        var connected = [Assistant: Participant]()
+        connected[.codex] = Participant(snapshot)
+        connected[.claude] = claudeAccount
+        connected[.gemini] = geminiAccount
+        var options = [Assistant: [ModelOption]]()
+        await withTaskGroup(of: (Assistant, [ModelOption]).self) { group in
+            for agent in connected.keys {
+                group.addTask { (agent, (try? await ModelOption.load(agent, folder: folder)) ?? []) }
+            }
+            for await (agent, items) in group { options[agent] = items }
+        }
         guard !Task.isCancelled, path == contextPath, workspace.includes(path) else { return }
         inspections[path] = snapshot
         lastCheck = snapshot
-        modelOptions.removeAll()
+        modelOptions = options
         catalogPath = path
-        catalog = [:]
-        catalog[.codex] = Participant(snapshot)
-        catalog[.claude] = claudeAccount
-        catalog[.gemini] = geminiAccount
-        benchmarks.use(catalog.values.compactMap(\.settings))
+        catalog = connected
+        benchmarks.use(options)
         gemini = googleLimits ?? []
         claude = claudeAccount?.limits ?? []
         workspace.recordQuota(claude, for: .claude)
@@ -528,45 +536,56 @@ enum Screen: Equatable {
         return nil
     }
 
-    private var candidates: [Assistant] {
-        PlanAccess.agents.filter { exclusion($0) == nil && models[$0]?.ready == true }
+    private func choices(for participants: [Assistant: Participant]) -> [ModelChoice] {
+        participants.flatMap { agent, participant -> [ModelChoice] in
+            guard !agent.personal, exclusion(agent) == nil else { return [] }
+            return (modelOptions[agent] ?? []).flatMap { $0.available(with: participant.limits) }
+        }
     }
 
-    private var eligibleSettings: [Assistant: ModelSettings] {
-        let available = candidates
-        return models.filter { available.contains($0.key) }.compactMapValues(\.settings)
+    private func ranking(_ kind: WorkKind) -> BenchmarkSet.Match? {
+        guard kind != .followUp else { return nil }
+        return benchmarks.data.ranked(kind, choices: choices(for: models)).first
     }
 
     func recommend(_ text: String, previous: Assistant? = nil) -> Assistant? {
         let kind = WorkKind.deliverable(text)
-        let scores = benchmarks.data.comparison(kind, candidates: eligibleSettings)?.scores ?? [:]
-        return kind.recommend(among: candidates, previous: previous, scores: scores)
+        if let best = ranking(kind) { return best.choice.agent }
+        let ready = PlanAccess.agents.filter { exclusion($0) == nil && models[$0]?.ready == true }
+        return kind.recommend(among: ready, previous: previous)
     }
 
-    var recipient: Assistant? {
-        guard draft.automatic else { return draft.assistant }
-        let previous = chat?.last.coordination?.leader ?? chat?.last.assistant
-        return recommend(draft.request, previous: previous)
-    }
-
-    var routingReason: String {
+    var automaticRoute: (agent: Assistant, choice: ModelChoice?, reason: String)? {
         let kind = WorkKind.deliverable(draft.request)
-        if let board = benchmarks.data.comparison(kind, candidates: eligibleSettings),
-           let score = board.scores[draft.assistant] {
-            let name = board.source == .benchLeader ? board.source.title + " · " + kind.label : board.source.title
-            return name + " · " + score.formatted(.number.precision(.fractionLength(0...2)))
+        if let best = ranking(kind) {
+            return (best.choice.agent, best.choice, best.reason(kind))
         }
-        if kind == .followUp {
-            if let last = chat?.last, (last.coordination?.leader ?? last.assistant) == draft.assistant { return tr("이전 담당", "Previous assistant") }
-            return tr("기본 순서", "Default order")
+        let previous = kind == .followUp ? chat?.turns.last { $0.coordination?.role != .helper } : nil
+        let ready = PlanAccess.agents.filter { exclusion($0) == nil && models[$0]?.ready == true }
+        if kind == .followUp, let previous, let choice = previous.choice, !draft.freshSession,
+           choices(for: models).contains(choice) {
+            return (choice.agent, choice, tr("이전 모델", "Previous model"))
         }
-        return kind.label + tr(" · 기본 순서", " · Default order")
+        guard let agent = kind.recommend(among: ready, previous: previous?.assistant) else { return nil }
+        if kind == .followUp && agent == previous?.assistant {
+            return (agent, nil, tr("이전 담당", "Previous assistant"))
+        }
+        return (agent, nil, kind.label + tr(" · 기본 순서", " · Default order"))
     }
+
+    var recipient: Assistant? { draft.automatic ? automaticRoute?.agent : draft.assistant }
+    private(set) var routingReason = ""
 
     func beginReview() {
-        guard screen == .chat, canCompose, !checking, draft.valid, let agent = recipient else { return }
+        guard screen == .chat, canCompose, !checking, draft.valid else { return }
         discardReview()
-        draft.assistant = agent
+        if draft.automatic {
+            guard let route = automaticRoute else { return }
+            draft.assistant = route.agent
+            draft.choice = route.choice
+            routingReason = route.reason
+        }
+        let agent = draft.assistant
         draftError = nil
         if !draft.freshSession { prior = chat?.previousSession(for: agent) }
         shareable = chat?.previousAnswer(for: agent)
@@ -607,7 +626,10 @@ enum Screen: Equatable {
 
     func reviewCommand(_ agent: Assistant, at folder: URL, choice: ModelChoice? = nil) async throws -> CommandReview {
         let account = try await Task.detached { try CommandReview.checkAccount(agent, at: folder, choice: choice) }.value
-        if agent == .gemini { gemini = account.limits }
+        if agent == .gemini {
+            gemini = account.limits
+            if folder.path == catalogPath { catalog[agent]?.limits = account.limits }
+        }
         if agent == .claude {
             updateClaudeQuota(account.limits)
             guard !workspace.exhausted(.claude) else { throw SubscriptionIssue.exhausted }
@@ -627,13 +649,12 @@ enum Screen: Equatable {
         checking = true
         defer { checking = false }
         do {
-            let choice = draft.automatic || reviewing != nil ? nil : draft.choice
+            let choice = reviewing == nil ? draft.choice : nil
             if let choice {
                 try choice.validate(for: draft.assistant)
                 let options = try await ModelOption.load(choice.agent, folder: URL(fileURLWithPath: path))
                 guard composing, draft.choice == choice, draftPath == path,
-                      options.contains(where: { $0.base == choice.base &&
-                          ($0.efforts.isEmpty ? choice.effort.isEmpty : $0.efforts.contains(choice.effort)) })
+                      options.contains(where: { $0.supports(choice) })
                 else { throw DashboardError.changed }
             }
             if draft.assistant != .codex {
@@ -679,12 +700,16 @@ enum Screen: Equatable {
         await prepareHelpers(lead: lead, folder: folder)
         guard composing, draft.assistant == agent, draftPath == folder.path, !Task.isCancelled,
               catalogPath == folder.path else { return }
-        if draft.automatic || draft.choice == nil { catalog[agent] = lead }
+        if draft.choice == nil { catalog[agent] = lead }
+        else if let lead { catalog[agent]?.limits = lead.limits }
         if cooperating, !participants.isEmpty {
             for other in PlanAccess.agents where other != agent { catalog[other] = participants[other] }
         }
-        benchmarks.use(catalog.values.compactMap(\.settings))
-        if draft.automatic, recipient != agent {
+        if draft.automatic {
+            if let route = automaticRoute, lead?.ready == true, route.agent == agent, route.choice == draft.choice {
+                routingReason = route.reason
+                return
+            }
             discardReview()
             draftError = tr("모델이나 한도가 바뀌었어요. 닫고 메인을 다시 확인하세요.",
                             "Model or quota changed. Close and check the lead again.")
@@ -777,7 +802,7 @@ enum Screen: Equatable {
         let previous = prior
         job.created = job.updated
         job.automatic = draft.automatic
-        job.choice = draft.automatic || draft.assistant.personal ? nil : draft.choice
+        job.choice = draft.assistant.personal ? nil : draft.choice
         job.conversation = chat?.id ?? job.id
         if let proposal = reviewing {
             guard proposal.request == draft.payload, proposal.proposalText(in: records) == message,
@@ -1130,16 +1155,23 @@ extension Dashboard {
         let approved = participants
         let folder = URL(fileURLWithPath: original.project)
         let plan = LeadRequest(id: group, leader: main, helpers: allowed)
-        let eligible = approved.filter { allowed.contains($0.key) }.compactMapValues(\.settings)
+        let eligible = approved.filter { allowed.contains($0.key) }
+        let available = original.automatic == true ? choices(for: eligible) : eligible.values.compactMap { participant -> ModelChoice? in
+            guard let settings = participant.settings else { return nil }
+            return ModelChoice(agent: settings.agent, model: settings.model, effort: settings.effort)
+        }
+        var matches = [WorkKind: [Assistant: BenchmarkSet.Match]]()
         var hints = [Assistant: [String]]()
         for kind in WorkKind.allCases where kind != .followUp {
-            guard let board = benchmarks.data.comparison(kind, candidates: eligible) else { continue }
-            for (helper, score) in board.scores {
-                hints[helper, default: []].append(kind.rawValue + " " + String(format: "%.2f", score))
+            for match in benchmarks.data.ranked(kind, choices: available) {
+                let helper = match.choice.agent
+                guard matches[kind]?[helper] == nil else { continue }
+                matches[kind, default: [:]][helper] = match
+                hints[helper, default: []].append(kind.rawValue + " " + String(format: "%.2f", match.score))
             }
         }
         let roster = allowed.map { helper in
-            let quota = approved[helper]?.remaining.map { "\($0)% left" } ?? "unknown quota"
+            let quota = helperAllowance(helper).map { "\($0)% left" } ?? "unknown quota"
             let alias = name(helper)
             let nickname = helper.personal && alias != helper.id && message.contains(alias) ?
                 " (" + alias.filter { $0.isLetter || $0.isNumber } + ")" : ""
@@ -1179,7 +1211,11 @@ extension Dashboard {
                 var job = Job(project: original.project, assistant: part.agent, stage: .sending, request: part.task)
                 job.conversation = original.chatID
                 job.automatic = original.automatic
-                job.coordination = Coordination(group: group, leader: main, role: .helper, reason: part.reason)
+                let kind = WorkKind.deliverable(part.task)
+                let match = original.automatic == true ? matches[kind]?[part.agent] : nil
+                job.choice = match?.choice
+                let detail = match.map { " · " + $0.reason(kind) } ?? ""
+                job.coordination = Coordination(group: group, leader: main, role: .helper, reason: part.reason + detail)
                 pending = job
                 switch helper.route {
                 case .personal(let destination):
@@ -1199,7 +1235,7 @@ extension Dashboard {
                     try finishDelivery(job, receipt: receipt)
                 default:
                     guard exclusion(part.agent) == nil else { throw DashboardError.blocked }
-                    let engine = try await helper.prepare(folder: folder)
+                    let engine = try await helper.prepare(folder: folder, choice: job.choice)
                     defer { engine.close() }
                     guard !stopPlan, !Task.isCancelled else { return }
                     job.created = Date()

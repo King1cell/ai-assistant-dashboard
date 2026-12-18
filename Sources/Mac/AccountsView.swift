@@ -159,7 +159,7 @@ struct BenchmarkPanel: View {
                         Spacer()
                         if source == .benchLeader {
                             let count = sync.currentProfiles.count
-                            Text(tr("모델 \(count)/\(sync.models.count)", "Models \(count)/\(sync.models.count)"))
+                            Text(tr("조합 \(count)/\(sync.models.count)", "Configurations \(count)/\(sync.models.count)"))
                                 .monospacedDigit()
                             if let checked = sync.currentProfiles.map(\.checked).min() {
                                 Text(checked, format: .dateTime.month().day().hour().minute())
