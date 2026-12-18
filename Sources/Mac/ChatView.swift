@@ -153,7 +153,7 @@ private struct MessageView: View {
                 }
                 JobActions(state: state, job: job)
                 if let response = job.result, !response.isEmpty {
-                    Answer(text: response)
+                    Answer(text: response).equatable()
                 }
                 HStack(spacing: 14) {
                     if let response = job.result {

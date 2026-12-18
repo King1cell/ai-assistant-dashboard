@@ -66,7 +66,7 @@ struct JobDetail: View {
                                     Spacer()
                                     CopyButton(answer, label: tr("복사", "Copy"))
                                 }
-                                Answer(text: answer)
+                                Answer(text: answer).equatable()
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }.padding(20).background(Color.brand.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
                         }
@@ -325,7 +325,7 @@ private struct AnswerLookup: View {
             if loading {
                 ProgressView().controlSize(.small)
             } else if let answer {
-                Text(answer).textSelection(.enabled)
+                Answer(text: answer).equatable()
                 HStack {
                     Button(tr("취소", "Cancel")) { self.answer = nil; checked = false }
                     Button(tr("이 답변 연결", "Link this answer")) { state.acceptAnswer(answer, for: job) }
