@@ -1,23 +1,52 @@
 import SwiftUI
 
 struct Sidebar: View {
-    let state: Dashboard
+    @Bindable var state: Dashboard
     @State private var tour = false
+    @FocusState private var searching: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Brand().padding(.horizontal, 8).padding(.bottom, 10)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    nav(.all, "square.grid.2x2", count: state.mainTasks.count)
-                    nav(.attention, "bell", count: state.records.filter { $0.displayedStage.needsAttention }.count)
-                    nav(.terminal, "terminal")
-                    nav(.usage, "gauge.with.dots.needle.33percent")
-                    Divider().padding(.vertical, 8)
-                    ProjectList(state: state)
-                    Divider().padding(.vertical, 8)
-                    AgentGrid(state: state)
-                }
+            HStack {
+                Button { state.compose() } label: {
+                    HStack {
+                        Label(tr("새 대화", "New chat"), systemImage: "square.and.pencil").fontWeight(.semibold)
+                        Spacer()
+                        Text("⌘N").font(.caption).foregroundStyle(Color.quiet)
+                    }.frame(height: 33).padding(.horizontal, 10).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(!state.canStartChat)
             }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                TextField(tr("대화 검색", "Search chats"), text: $state.chatSearch)
+                    .textFieldStyle(.plain).focused($searching)
+                if !state.chatSearch.isEmpty {
+                    Button { state.chatSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel(tr("검색 지우기", "Clear search"))
+                }
+            }.foregroundStyle(Color.quiet).padding(.horizontal, 10).frame(height: 32)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(searching ? Color.brand : .clear))
+                .background {
+                    if state.screen == .chat {
+                        Button("") { searching = true }.keyboardShortcut("f").hidden()
+                    }
+                }
+            if state.screen != .chat {
+                Button { state.navigate(.chat) } label: {
+                    Label(tr("대화로 돌아가기", "Back to chat"), systemImage: "arrow.left")
+                }.buttonStyle(.borderless).padding(.leading, 8)
+            }
+            ScrollView {
+                ProjectList(state: state)
+            }.frame(maxHeight: .infinity)
+            Divider()
+            HStack(spacing: 4) {
+                nav(.all, "tray")
+                nav(.attention, "bell", count: state.records.filter { $0.displayedStage.needsAttention }.count)
+                nav(.terminal, "terminal")
+                nav(.usage, "gauge.with.dots.needle.33percent")
+            }
+            AgentGrid(state: state)
             if !state.sample {
                 Divider()
                 HStack {
@@ -30,30 +59,31 @@ struct Sidebar: View {
                     }.help(tr("둘러보기", "Preview")).accessibilityLabel(tr("둘러보기", "Preview"))
                 }.foregroundStyle(Color.quiet).buttonStyle(.plain).padding(.horizontal, 8)
             }
-        }.padding(.horizontal, 13).padding(.top, 18).padding(.bottom, 16)
-            .background(Color.brand.opacity(0.045))
+        }.padding(.horizontal, 13).padding(.top, 14).padding(.bottom, 14)
+            .background(Color.primary.opacity(0.028))
             .sheet(isPresented: $tour) { Tour() }
     }
 
-    func nav(_ page: Screen, _ icon: String, count: Int? = nil, tint: Color = .quiet) -> some View {
-        let selected = state.screen == page && (page != .all || state.workspace.folder == nil || state.sample)
-        return Button {
-            if !state.sample && state.workspace.folder != nil { state.chooseProject(nil) }
-            state.navigate(page)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: icon).frame(width: 18).foregroundStyle(selected ? Color.brand : tint)
-                    .accessibilityHidden(true)
-                Text(page.title).fontWeight(selected ? .semibold : .regular)
-                Spacer()
-                if let count, count > 0 {
-                    Text("\(count)").monospacedDigit().font(.system(size: 12)).foregroundStyle(Color.quiet)
-                }
-            }.frame(height: 32).padding(.horizontal, 10).contentShape(Rectangle())
-                .background(selected ? Color.brand.opacity(0.115) : .clear, in: RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    private func nav(_ page: Screen, _ icon: String, count: Int = 0) -> some View {
+        let selected = state.screen == page
+        return Button { state.navigate(page) } label: {
+            Image(systemName: icon).font(.system(size: 15)).frame(maxWidth: .infinity).frame(height: 30)
+                .foregroundStyle(selected ? Color.brand : Color.quiet)
+                .background(selected ? Color.brand.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text("\(count)").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.surface)
+                            .padding(.horizontal, 4).background(Color.warning, in: Capsule())
+                    }
+                }.contentShape(Rectangle())
+        }.buttonStyle(.plain).help(page.title).accessibilityLabel(page.title)
+            .accessibilityValue(count > 0 ? "\(count)" : "").accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private extension Dashboard {
+    var observingActivity: Bool {
+        workspace.projects.contains { $0.observing && (activityProject == nil || $0.path == activityProject) }
     }
 }
 
@@ -67,12 +97,12 @@ struct Inbox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(state.screen == .all && state.workspace.folder != nil && !state.sample ? state.projectName : pageTitle)
+                Text(pageTitle)
                     .font(.system(size: 21, weight: .bold)).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button { state.compose() } label: {
-                    Label(tr("새 작업", "New task"), systemImage: "plus")
-                }.buttonStyle(.borderedProminent).disabled(!state.canCompose)
+                    Label(tr("새 대화", "New chat"), systemImage: "plus")
+                }.buttonStyle(.borderedProminent).disabled(!state.canStartChat)
             }.padding(.horizontal, 18)
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.quiet)
@@ -86,7 +116,13 @@ struct Inbox: View {
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(focused ? Color.brand : .clear))
                 .padding(.horizontal, 16)
                 .background(Button("") { focused = true }.keyboardShortcut("f").hidden())
-            if state.historyError || (state.workspace.folder != nil && state.workspace.folder != state.general && !state.workspace.observing) {
+            Picker(tr("프로젝트", "Project"), selection: $state.activityProject) {
+                Text(tr("모든 프로젝트", "All projects")).tag(String?.none)
+                ForEach(state.workspace.projects) { project in
+                    Text(state.projectLabel(project.path)).tag(Optional(project.path))
+                }
+            }.labelsHidden().padding(.horizontal, 16).onChange(of: state.activityProject) { _, _ in state.selected = nil }
+            if state.historyError || (state.screen == .terminal && !state.observingActivity) {
                 Label(state.historyError ? tr("일부 기록 확인 불가", "Some history unavailable")
                       : tr("관찰 꺼짐", "Observation off"), systemImage: "eye.slash")
                     .font(.callout).foregroundStyle(Color.quiet).padding(.horizontal, 18)
@@ -118,7 +154,7 @@ struct Inbox: View {
                                         Status(stage: job.displayedStage)
                                         Spacer()
                                         if job.attachment != nil { Image(systemName: "paperclip") }
-                                        if state.workspace.folder == nil {
+                                        if state.activityProject == nil {
                                             Text(state.projectLabel(job.project)).lineLimit(1).truncationMode(.middle)
                                                 .font(.system(size: 12)).help(job.project)
                                         } else { Text(job.source).font(.system(size: 12)) }
@@ -163,8 +199,8 @@ struct EmptyDetail: View {
                     Button(tr("연결 관리", "Connections")) { state.managing = true }
                 } else {
                     HStack {
-                        Button(tr("새 작업", "New task")) { state.compose() }
-                            .disabled(!state.canCompose).buttonStyle(.borderedProminent)
+                        Button(tr("새 대화", "New chat")) { state.compose() }
+                            .disabled(!state.canStartChat).buttonStyle(.borderedProminent)
                         if state.availableProjects.isEmpty && FileManager.default.isReadableFile(atPath: state.example.path) {
                             Button(tr("예시 프로젝트", "Sample project")) { state.connect([state.example]) }
                         }
@@ -181,7 +217,7 @@ struct EmptyDetail: View {
         if state.screen == .attention { return tr("확인할 일이 없어요", "All caught up") }
         if state.screen == .assistant(.gemini) { return "Gemini · Antigravity" }
         if observeOnly {
-            if !state.workspace.observing { return tr("관찰 꺼짐", "Observation off") }
+            if !state.observingActivity { return tr("관찰 꺼짐", "Observation off") }
             if state.historyError { return tr("기록 확인 불가", "History unavailable") }
             return tr("아직 관찰된 작업이 없어요", "No activity yet")
         }

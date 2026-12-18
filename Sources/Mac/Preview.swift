@@ -26,9 +26,15 @@ struct WorkspaceView: View {
     let state: Dashboard
     var body: some View {
         HStack(spacing: 0) {
-            Sidebar(state: state).frame(width: 212)
+            Sidebar(state: state).frame(width: 230)
             Divider()
-            if state.screen == .usage {
+            if state.screen == .chat {
+                ChatView(state: state)
+                if state.showInspector {
+                    Divider()
+                    ChatInspector(state: state).frame(width: 266)
+                }
+            } else if state.screen == .usage {
                 UsageView(state: state)
             } else {
                 Inbox(state: state).frame(minWidth: 287, idealWidth: 328, maxWidth: 365)

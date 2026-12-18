@@ -2,9 +2,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Screen: Equatable {
-    case all, attention, terminal, usage, assistant(Assistant)
+    case chat, all, attention, terminal, usage, assistant(Assistant)
     var title: String {
         switch self {
+        case .chat: tr("대화", "Chat")
         case .all: tr("전체 작업", "All tasks")
         case .attention: tr("확인 필요", "Needs attention")
         case .terminal: tr("터미널", "Terminal")
@@ -21,6 +22,7 @@ enum Screen: Equatable {
         if sample {
             workspace = Workspace(folder: "Studio", observing: true)
             records = Self.sampleJobs
+            restoreChat()
             inspections["Studio"] = Inspection(limits: [Limit(assistant: .codex, minutes: 300, remaining: 78)])
             gemini = [Limit(assistant: .gemini, minutes: 10080, remaining: 62)]
         }
@@ -32,8 +34,21 @@ enum Screen: Equatable {
     private(set) var records = [Job]()
     private(set) var lastCheck: Inspection?
     private var inspections: [String: Inspection] = [:]
-    private var drafts: [String: Draft] = [:]
-    private(set) var draftPath: String?
+    private struct Slot: Hashable {
+        let path: String
+        let id: String
+    }
+    private var drafts: [Slot: Draft] = [:]
+    private var slot: Slot?
+    var draftPath: String? { reviewing?.project ?? slot?.path }
+    var chatID: String? { slot?.id }
+    private(set) var prior: Job?
+    private(set) var shareable: String?
+    var shareAnswer = false
+    var chatSearch = ""
+    var focusRequest = 0
+    var scrollRequest = 0
+    var showInspector = true
     private(set) var gemini = [Limit]()
     private(set) var checking = false
     private(set) var historyErrors = Set<String>()
@@ -49,8 +64,9 @@ enum Screen: Equatable {
     private var watcher: Task<([Job], Set<String>), Error>?
     private var revision = 0
 
-    var screen = Screen.all
+    var screen = Screen.chat
     var search = ""
+    var activityProject: String?
     var selected: String?
     var composing = false
     var managing = false
@@ -59,18 +75,22 @@ enum Screen: Equatable {
     var notice: String?
     var mainTasks: [Job] { records.filter { $0.auxiliary == nil } }
     var jobs: [Job] {
+        let rows: [Job]
         switch screen {
-        case .terminal, .assistant(.claude): workspace.visible(records)
-        default: workspace.visible(mainTasks)
+        case .terminal, .assistant(.claude): rows = records
+        default: rows = mainTasks
         }
+        guard let activityProject else { return rows }
+        return rows.filter { $0.project == activityProject }
     }
     var activeProject: String? { records.first { $0.id == active }?.project }
     var historyError: Bool {
-        workspace.folder.map(historyErrors.contains) ?? !historyErrors.isEmpty
+        activityProject.map(historyErrors.contains) ?? !historyErrors.isEmpty
     }
     var canChange: Bool { !sample && storageReady && !composing }
     var contextPath: String? { composing ? draftPath : workspace.folder ?? general }
     var inspection: Inspection? { contextPath.flatMap { inspections[$0] } }
+    var canStartChat: Bool { canChange && !managing }
     var canCompose: Bool { !sample && storageReady && active == nil && !composing && !managing }
     var availableProjects: [Project] { workspace.projects.filter { $0.path != general } }
     var projectName: String {
@@ -125,6 +145,8 @@ enum Screen: Equatable {
                 }
             }
             try load()
+            restoreChat()
+            focusRequest += 1
         } catch { storageError() }
     }
 
@@ -145,6 +167,7 @@ enum Screen: Equatable {
 
     func navigate(_ page: Screen) {
         screen = page
+        activityProject = nil
         selected = nil
         search = ""
     }
@@ -194,20 +217,73 @@ enum Screen: Equatable {
         next.select(first)
         if commit(next) {
             managing = false
-            navigate(.all)
+            restoreChat()
             Task { await scan() }
         }
     }
 
-    func chooseProject(_ path: String?) {
-        guard canChange else { return }
+    func conversations(_ path: String) -> [Conversation] {
+        Conversation.list(in: path, from: records)
+    }
+
+    var chat: Conversation? {
+        guard let slot, !slot.id.isEmpty else { return nil }
+        return conversations(slot.path).first { $0.id == slot.id }
+    }
+
+    // The empty key is an unsent draft. It never creates a database job.
+    private func restoreChat() {
+        guard let path = workspace.folder ?? general else { return }
+        let items = conversations(path)
+        let saved = workspace.lastChats[path]
+        let item = saved == "" ? nil : items.first { $0.id == saved } ?? items.first
+        let next = Slot(path: path, id: item?.id ?? "")
+        if let slot, slot != next { drafts[slot] = draft }
+        if slot != next {
+            slot = next
+            var initial = Draft()
+            if let last = item?.last {
+                initial.assistant = last.assistant
+                initial.automatic = last.automatic ?? false
+            }
+            draft = drafts.removeValue(forKey: next) ?? initial
+            draftError = nil
+        }
+        navigate(.chat)
+    }
+
+    func openChat(_ path: String, id: String? = nil) {
+        guard (sample || canChange), workspace.includes(path) else { return }
         var next = workspace
         next.select(path)
+        if let id { next.lastChats[path] = id }
         do {
             try store?.save(next)
             workspace = next
-            navigate(.all)
+            restoreChat()
+            chatSearch = ""
+            focusRequest += 1
         } catch { storageError() }
+    }
+
+    func compose(in project: String? = nil) {
+        guard canStartChat, let path = project ?? workspace.folder ?? general else { return }
+        let page = screen
+        openChat(path, id: "")
+        if case .assistant(let agent) = page, draft.request.isEmpty {
+            draft.automatic = false
+            draft.assistant = agent
+        }
+    }
+
+    func showJob(_ job: Job) {
+        if job.external {
+            navigate(.terminal)
+            selected = job.id
+        } else {
+            openChat(job.project, id: job.chatID)
+            selected = job.id
+        }
     }
 
     func disconnect(_ path: String) {
@@ -215,9 +291,10 @@ enum Screen: Equatable {
         var next = workspace
         next.disconnect(path)
         if commit(next) {
-            drafts[path] = nil
+            if slot?.path == path { slot = nil; draft = Draft(); restoreChat() }
+            drafts = drafts.filter { $0.key.path != path }
             inspections[path] = nil
-            if draftPath == path { draft = Draft(); draftPath = nil }
+            if activityProject == path { activityProject = nil }
             selected = nil
         }
     }
@@ -341,24 +418,52 @@ enum Screen: Equatable {
         identities = next
     }
 
-    var recommendation: Assistant? {
-        let options = Assistant.allCases.filter { assistant in
-            guard assistant.available else { return false }
-            if assistant == .gemini { return !gemini.contains { $0.remaining == 0 } }
-            if assistant == .codex { return inspection?.exhausted != true }
-            return true
+    func exclusion(_ assistant: Assistant) -> String? {
+        guard assistant.available else { return tr("연결 안 됨", "Not connected") }
+        if (assistant == .gemini && gemini.contains { $0.remaining == 0 && ($0.resets ?? .distantFuture) > Date() }) ||
+            (assistant == .codex && (inspection ?? lastCheck)?.exhausted == true) {
+            return tr("한도 소진", "Quota exhausted")
         }
-        return Assistant.recommended(for: draft.request, among: options)
+        return nil
+    }
+
+    private var candidates: [Assistant] {
+        Assistant.allCases.filter { !$0.manual && exclusion($0) == nil }
+    }
+
+    var recipient: Assistant? {
+        guard draft.automatic else { return draft.assistant }
+        return Assistant.recommended(for: draft.request, among: candidates, previous: chat?.last.assistant)
+    }
+
+    var routingReason: String {
+        switch WorkKind(draft.request) {
+        case .research: return tr("조사·검색", "Research")
+        case .writing: return tr("작성·검토", "Writing and review")
+        case .coding: return tr("코드·구현", "Implementation")
+        case .followUp:
+            if let last = chat?.last, last.assistant == draft.assistant { return tr("이전 담당", "Previous assistant") }
+            return tr("기본 순서", "Default order")
+        }
+    }
+
+    func beginReview() {
+        guard screen == .chat, canCompose, !checking, draft.valid, let agent = recipient else { return }
+        discardReview()
+        draft.assistant = agent
+        draftError = nil
+        if !draft.freshSession { prior = chat?.previousSession(for: agent) }
+        shareable = chat?.previousAnswer(for: agent)
+        composing = true
     }
 
     func reviewProposal(_ job: Job) {
-        guard job.stage == .requested, job.delegation != nil, canCompose,
+        guard job.stage == .requested, job.delegation != nil, canCompose, !checking,
               workspace.includes(job.project), let request = job.request else { return }
         discardReview()
-        if let old = draftPath { drafts[old] = draft }
+        if let slot { drafts[slot] = draft }
         reviewing = job
-        draftPath = job.project
-        draft = Draft(assistant: job.assistant, request: request)
+        draft = Draft(assistant: job.assistant, automatic: false, request: request)
         draftError = nil
         composing = true
     }
@@ -367,14 +472,15 @@ enum Screen: Equatable {
         discardReview()
         if reviewing != nil {
             reviewing = nil
-            draft = Draft()
-            draftPath = nil
+            draft = slot.flatMap { drafts.removeValue(forKey: $0) } ?? Draft()
         }
+        draftError = nil
     }
 
     func decline(_ job: Job) {
         guard let store, job.stage == .requested else { return }
         var stopped = job
+        stopped.created = job.started
         stopped.stage = .stopped
         stopped.updated = Date()
         do {
@@ -383,29 +489,8 @@ enum Screen: Equatable {
         } catch { notice = tr("요청 상태가 바뀌었어요.", "Request changed.") }
     }
 
-    func compose() {
-        guard canCompose, let path = workspace.folder ?? general else { return }
-        chooseDraft(path)
-        if case .assistant(let assistant) = screen, draft.request.isEmpty {
-            draft.assistant = assistant
-        }
-        composing = true
-        if inspection == nil || (inspection?.checked.timeIntervalSinceNow ?? 0) < -120 {
-            Task { await refresh() }
-        }
-    }
-
-    func chooseDraft(_ path: String) {
-        guard reviewing == nil, workspace.includes(path), active == nil else { return }
-        discardReview()
-        if let old = draftPath { drafts[old] = draft }
-        draftPath = path
-        draft = drafts.removeValue(forKey: path) ?? Draft()
-        draftError = readable(path) ? nil : tr("폴더에 접근할 수 없어요.", "Folder unavailable.")
-    }
-
     func review() async {
-        guard !checking, let path = draftPath, workspace.includes(path), active == nil,
+        guard composing, !checking, let path = draftPath, workspace.includes(path), active == nil,
               prepared == nil, draft.valid, !draft.assistant.manual else { return }
         guard readable(path) else {
             draftError = tr("폴더를 열 수 없어요.", "Folder unavailable.")
@@ -426,12 +511,19 @@ enum Screen: Equatable {
             }
             let client = try Codex(folder: URL(fileURLWithPath: path))
             prepared = client
-            let snapshot = try await client.prepare()
+            let snapshot = try await client.prepare(resuming: prior)
             guard prepared === client, draftPath == path else { return }
             inspections[path] = snapshot
             lastCheck = snapshot
         } catch {
-            discardReview()
+            guard composing else { return }
+            prepared?.close()
+            prepared = nil
+            if prior != nil {
+                draftError = tr("세션과 실행 조건을 확인할 수 없어요. 닫고 새 세션을 선택할 수 있어요.",
+                                "Could not verify this session or settings. Close and choose a new session.")
+                return
+            }
             if draft.assistant == .gemini {
                 draftError = tr("전송 보류 · Antigravity의 Gemini 모델과 한도를 확인하세요.",
                                 "On hold · Check the Gemini model and quota in Antigravity.")
@@ -449,6 +541,9 @@ enum Screen: Equatable {
 
     func discardReview() {
         includeInstructions = false
+        prior = nil
+        shareable = nil
+        shareAnswer = false
         commandReview = nil
         prepared?.close()
         prepared = nil
@@ -476,15 +571,20 @@ enum Screen: Equatable {
 
     var includeInstructions = false
     var deliveryText: String {
+        var text = draft.payload
+        if shareAnswer, let shareable {
+            text += "\n\n" + tr("이전 답변", "Previous answer") + "\n" + shareable
+        }
         let extra = identity(draft.assistant).instructions
         if draft.assistant.manual && includeInstructions && !extra.isEmpty {
-            return extra + "\n\n" + draft.payload
+            return extra + "\n\n" + text
         }
-        return draft.payload
+        return text
     }
 
     var canSubmit: Bool {
         if active != nil || !draft.valid || store == nil || !composing || draftPath == nil { return false }
+        if shareAnswer && (shareable?.utf8.count ?? 0) > 65536 { return false }
         if draft.assistant.manual { return true }
         return !checking && reviewed && (draft.assistant != .codex || inspection?.exhausted == false)
     }
@@ -499,17 +599,23 @@ enum Screen: Equatable {
         let draft = self.draft
         var job = Job(project: path, assistant: draft.assistant, stage: .sending,
                       request: draft.request, attachment: draft.attachment?.name)
+        let message = deliveryText
+        let previous = prior
+        job.created = job.updated
+        job.automatic = draft.automatic
+        job.conversation = chat?.id ?? job.id
         if let proposal = reviewing {
             guard proposal.request == draft.payload, proposal.assistant == draft.assistant,
                   proposal.project == path, draft.attachment == nil else { return }
             job = proposal
+            job.created = proposal.started
             job.stage = .sending
             job.updated = Date()
         }
         do {
             if draft.assistant.manual {
                 job.stage = .prepared
-                job.request = deliveryText
+                job.request = message
                 try store.insert(job)
                 try reveal(job)
                 return
@@ -536,11 +642,11 @@ enum Screen: Equatable {
             if let expected = commandReview {
                 let client = CommandAgent()
                 command = client
-                try await client.submit(job, text: draft.payload, expected: expected) { try record($0, nil) }
+                try await client.submit(job, text: message, expected: expected, resuming: previous) { try record($0, nil) }
             } else if let profile = inspection?.profile, let client = prepared {
                 prepared = nil
                 live = client
-                try await client.submit(job, text: draft.payload, expected: profile, save: record)
+                try await client.submit(job, text: message, expected: profile, save: record)
             }
         } catch {
             if var saved = records.first(where: { $0.id == job.id && $0.stage.active }) {
@@ -548,7 +654,9 @@ enum Screen: Equatable {
                 update(saved)
             } else {
                 draftError = tr("전송 보류 · 연결과 설정을 다시 확인해 주세요.", "On hold. Check the connection and settings.")
-                discardReview()
+                prepared?.close()
+                prepared = nil
+                commandReview = nil
                 inspections[path] = nil
             }
         }
@@ -556,18 +664,18 @@ enum Screen: Equatable {
 
     private func reveal(_ job: Job) throws {
         try load()
-        if workspace.folder != nil && workspace.folder != job.project {
-            workspace.select(job.project)
-            try store?.save(workspace)
-        }
-        navigate(.all)
-        selected = job.id
+        workspace.select(job.project)
+        workspace.lastChats[job.project] = job.chatID
+        try store?.save(workspace)
+        if reviewing == nil, let slot { drafts[slot] = nil }
+        reviewing = nil
         composing = false
         discardReview()
-        if reviewing == nil { drafts[job.project] = nil }
-        reviewing = nil
-        draftPath = nil
+        slot = nil
         draft = Draft()
+        restoreChat()
+        selected = job.id
+        focusRequest += 1
     }
 
     func update(_ job: Job) {
@@ -577,7 +685,15 @@ enum Screen: Equatable {
 
     func remove(_ job: Job) {
         guard !job.external, !job.resumable, job.stage != .requested, job.id != active else { return }
-        do { try store?.remove(job.id); try load() } catch { storageError() }
+        do {
+            try store?.remove(job.id)
+            try load()
+            if job.project == slot?.path && job.chatID == chatID && chat == nil {
+                if let slot { drafts[slot] = nil }
+                slot = nil
+                openChat(job.project, id: "")
+            }
+        } catch { storageError() }
     }
 
     func control(approve: Bool? = nil) {

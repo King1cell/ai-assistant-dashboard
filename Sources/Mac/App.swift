@@ -21,12 +21,12 @@ import SwiftUI
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 1160, height: 736)
+        .defaultSize(width: 1230, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button(tr("새 작업", "New task")) { dashboard.compose() }
+                Button(tr("새 대화", "New chat")) { dashboard.compose() }
                     .keyboardShortcut("n")
-                    .disabled(!dashboard.canCompose)
+                    .disabled(!dashboard.canStartChat)
                 Button(tr("프로젝트 추가", "Add projects")) { dashboard.chooseFolder() }
                     .keyboardShortcut("o").disabled(!dashboard.canChange || dashboard.managing)
                 Button(tr("새로고침", "Refresh")) { Task { await dashboard.refresh() } }
@@ -59,22 +59,6 @@ struct RootView: View {
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
                 await state.scan()
             }
-        }
-    }
-}
-
-struct Brand: View {
-    var body: some View {
-        HStack(spacing: 9) {
-            Image(systemName: "square.3.layers.3d")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white).frame(width: 32, height: 32)
-                .background(LinearGradient(colors: [Color(red: 0.08, green: 0.59, blue: 0.49),
-                                                   Color(red: 0, green: 0.33, blue: 0.32)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            in: RoundedRectangle(cornerRadius: 9))
-                .accessibilityHidden(true)
-            Text(tr("AI 비서", "AI Assistants")).font(.system(size: 17, weight: .bold))
         }
     }
 }

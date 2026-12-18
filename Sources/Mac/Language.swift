@@ -45,6 +45,15 @@ extension Stage {
     }
 }
 
+extension Conversation {
+    var title: String {
+        if let source = first.delegation {
+            return source.from.id + tr(" 위임 · ", " handoff · ") + String(source.group.uuidString.prefix(5))
+        }
+        return first.title
+    }
+}
+
 extension Job {
     var title: String {
         if auxiliary != nil { return tr("옵시디언 기록", "Obsidian log") }

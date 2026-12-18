@@ -117,8 +117,7 @@ private struct ActivityUsage: View {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
                             Button(job.title) {
-                                state.navigate(job.auxiliary == nil ? .all : .terminal)
-                                state.selected = job.id
+                                state.showJob(job)
                             }.buttonStyle(.plain).lineLimit(1).font(.headline)
                             Spacer()
                             Text(job.updated, format: .dateTime.month().day().hour().minute())
@@ -134,8 +133,7 @@ private struct ActivityUsage: View {
                                 $0.project == job.project && $0.assistant == hook.source && $0.thread?.lowercased() == hook.parent
                             }) {
                                 Button(tr("원래 작업 · ", "Source · ") + parent.title) {
-                                    state.navigate(.all)
-                                    state.selected = parent.id
+                                    state.showJob(parent)
                                 }.lineLimit(1)
                             }
                             if hook.count > 0 { Text(tr("응답 \(hook.count)건", "\(hook.count) replies")) }

@@ -27,7 +27,6 @@ struct AgentGrid: View {
                         : sent ? tr("전달됨", "Sent") : ""
                     let selected = state.screen == .assistant(agent)
                     Button {
-                        if state.workspace.folder != nil && !state.sample { state.chooseProject(nil) }
                         state.navigate(.assistant(agent))
                     } label: {
                         VStack(spacing: 7) {

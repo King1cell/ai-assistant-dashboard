@@ -3,9 +3,7 @@ import SwiftUI
 struct JobDetail: View {
     let state: Dashboard
     let job: Job
-    @State private var result = ""
     @State private var deleting = false
-    @State private var copied: String?
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -17,6 +15,10 @@ struct JobDetail: View {
                         .lineLimit(1).truncationMode(.middle).help(job.project)
                 }
                 Spacer()
+                if !job.external {
+                    Button { state.showJob(job) } label: { Image(systemName: "bubble.left") }
+                        .help(tr("대화 열기", "Open chat")).accessibilityLabel(tr("대화 열기", "Open chat"))
+                }
                 Status(stage: job.displayedStage)
                 if !state.sample && !job.external && !job.resumable && job.stage != .requested && state.active != job.id {
                     Button { deleting = true } label: { Image(systemName: "trash").frame(width: 24, height: 24) }
@@ -42,45 +44,7 @@ struct JobDetail: View {
                                 Text(request).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
                             }
                         }
-                        if let source = job.delegation {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Label(source.from.id + " → " + job.assistant.id, systemImage: "arrow.triangle.branch")
-                                    .font(.headline)
-                                Text(tr("요청 묶음 · ", "Request group · ") + source.group.uuidString.prefix(8))
-                                    .foregroundStyle(Color.quiet)
-                                ForEach(state.records.filter { $0.id != job.id && $0.project == job.project && $0.delegation == source }) { sibling in
-                                    Button(sibling.assistant.id + " · " + sibling.stage.label) {
-                                        state.navigate(.all)
-                                        state.selected = sibling.id
-                                    }
-                                }
-                                if job.stage == .requested {
-                                    Text(tr("요청자가 표시한 출처예요. 폴더와 요청을 확인하세요.",
-                                            "The requester supplied the origin. Check the folder and message.")).foregroundStyle(Color.quiet)
-                                    HStack {
-                                        Button(tr("거절", "Decline")) { state.decline(job) }
-                                        Button(tr("요청 검토", "Review request")) { state.reviewProposal(job) }
-                                            .buttonStyle(.borderedProminent).disabled(!state.canCompose)
-                                    }
-                                }
-                            }
-                        }
-                        if job.assistant.manual && job.stage != .finished { handoff.disabled(state.sample) }
-                        if state.active == job.id { controls }
-                        if job.stage == .uncertain && job.assistant != .codex {
-                            Text(tr("접수 여부를 원래 앱에서 확인하세요. 다시 보내지 않았어요.",
-                                    "Check the original app for receipt. Nothing was resubmitted."))
-                        } else if job.stage == .uncertain {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text(tr("연결이 끊겼어요. 기존 요청만 다시 확인해요.",
-                                        "Connection lost. Check the original request without resending."))
-                                Button(tr("접수 확인", "Check receipt")) { Task { await state.refresh() } }
-                                    .disabled(state.checking)
-                            }
-                        } else if job.stage == .failed {
-                            Text(tr("작업을 마치지 못했어요. 원래 앱에서 실행 기록을 확인해 주세요.",
-                                    "Task failed. Check the original run in the provider app."))
-                        }
+                        JobActions(state: state, job: job)
                         if let session = job.thread?.lowercased() {
                             let hooks = state.records.filter {
                                 $0.auxiliary?.parent == session && $0.project == job.project && $0.auxiliary?.source == job.assistant
@@ -99,7 +63,7 @@ struct JobDetail: View {
                                 HStack {
                                     Text(tr("결과", "Result")).font(.system(size: 16, weight: .semibold))
                                     Spacer()
-                                    copyButton(answer, label: tr("복사", "Copy"))
+                                    CopyButton(answer, label: tr("복사", "Copy"))
                                 }
                                 Answer(text: answer)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,9 +119,56 @@ struct JobDetail: View {
             Text(tr("원문과 결과는 Claude Code에서 확인하세요.", "Open Claude Code for the conversation and results."))
                 .foregroundStyle(Color.quiet)
             if let session = job.thread, UUID(uuidString: session) != nil {
-                copyButton("claude --resume " + session, label: tr("재개 명령 복사", "Copy resume command"))
+                CopyButton("claude --resume " + session, label: tr("재개 명령 복사", "Copy resume command"))
             }
             Button(tr("폴더 열기", "Open folder")) { NSWorkspace.shared.open(URL(fileURLWithPath: job.project)) }
+        }
+    }
+}
+
+struct JobActions: View {
+    let state: Dashboard
+    let job: Job
+    @State private var result = ""
+
+    var body: some View {
+        if let source = job.delegation, state.screen != .chat || job.stage == .requested {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(source.from.id + " → " + job.assistant.id, systemImage: "arrow.triangle.branch")
+                    .font(.headline)
+                Text(tr("요청 묶음 · ", "Request group · ") + source.group.uuidString.prefix(8))
+                    .foregroundStyle(Color.quiet)
+                ForEach(state.records.filter { $0.id != job.id && $0.project == job.project && $0.delegation == source }) { sibling in
+                    Button(sibling.assistant.id + " · " + sibling.stage.label) {
+                        state.showJob(sibling)
+                    }
+                }
+                if job.stage == .requested {
+                    Text(tr("요청자가 표시한 출처예요. 폴더와 요청을 확인하세요.",
+                            "The requester supplied the origin. Check the folder and message.")).foregroundStyle(Color.quiet)
+                    HStack {
+                        Button(tr("거절", "Decline")) { state.decline(job) }
+                        Button(tr("요청 검토", "Review request")) { state.reviewProposal(job) }
+                            .buttonStyle(.borderedProminent).disabled(!state.canCompose || state.checking)
+                    }
+                }
+            }
+        }
+        if job.assistant.manual && job.stage != .finished { handoff.disabled(state.sample) }
+        if state.active == job.id { controls }
+        if job.stage == .uncertain && job.assistant != .codex {
+            Text(tr("접수 여부를 원래 앱에서 확인하세요. 다시 보내지 않았어요.",
+                    "Check the original app for receipt. Nothing was resubmitted."))
+        } else if job.stage == .uncertain {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(tr("연결이 끊겼어요. 기존 요청만 다시 확인해요.",
+                        "Connection lost. Check the original request without resending."))
+                Button(tr("접수 확인", "Check receipt")) { Task { await state.refresh() } }
+                    .disabled(state.checking)
+            }
+        } else if job.stage == .failed {
+            Text(tr("작업을 마치지 못했어요. 원래 앱에서 실행 기록을 확인해 주세요.",
+                    "Task failed. Check the original run in the provider app."))
         }
     }
 
@@ -187,23 +198,26 @@ struct JobDetail: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(tr("\(job.assistant.id)에서 직접 보내세요.", "Send from \(job.assistant.id).")).font(.headline)
             HStack {
-                copyButton(job.request ?? "", label: tr("요청 복사", "Copy request"))
+                CopyButton(job.request ?? "", label: tr("요청 복사", "Copy request"))
                 AssistantLink(identity: state.identity(job.assistant), assistant: job.assistant)
                 if job.stage == .prepared {
                     Button(tr("보냈어요", "Mark as sent")) {
                         var sent = job
+                        sent.created = job.started
                         sent.stage = .delivered
                         sent.updated = Date()
                         state.update(sent)
                     }
                 }
             }
+            .controlSize(.small)
             if job.stage == .delivered {
                 Text(tr("결과 붙여넣기", "Paste result")).font(.headline)
                 TextEditor(text: $result).frame(height: 150)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.line))
                 Button(tr("결과 저장", "Save result")) {
                     var finished = job
+                    finished.created = job.started
                     finished.stage = .finished
                     finished.updated = Date()
                     finished.result = result
@@ -213,12 +227,29 @@ struct JobDetail: View {
         }
     }
 
-    func copyButton(_ text: String, label: String) -> some View {
+}
+
+struct CopyButton: View {
+    let text: String
+    let label: String
+    @State private var copied = false
+
+    init(_ text: String, label: String = tr("복사", "Copy")) {
+        self.text = text
+        self.label = label
+    }
+
+    var body: some View {
         Button {
             NSPasteboard.general.clearContents()
-            if NSPasteboard.general.setString(text, forType: .string) { copied = label }
+            copied = NSPasteboard.general.setString(text, forType: .string)
         } label: {
-            Label(copied == label ? tr("복사됨", "Copied") : label, systemImage: copied == label ? "checkmark" : "doc.on.doc")
+            Label(copied ? tr("복사됨", "Copied") : label, systemImage: copied ? "checkmark" : "doc.on.doc")
+        }
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
         }
     }
 }
