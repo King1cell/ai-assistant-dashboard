@@ -29,21 +29,27 @@ On the tested Apple Silicon Mac, the default driver stopped before compilation w
 
 [Live session checks for three assistants (Korean)](docs/handoffs.md#대화-재개-검증)
 
-The app uses the Codex executable bundled with the desktop app and requires ChatGPT sign-in. Real approval and cancellation paths still need validation. Claude Code uses its signed-in CLI. Gemini execution and quota checks go through Antigravity only. Muse, Duet and Dots support manual copying, marking a request as sent and pasting the result.
+The app uses the Codex executable bundled with the desktop app and requires ChatGPT sign-in. Real approval and cancellation paths still need validation. Claude Code uses its signed-in CLI. Gemini execution and quota checks go through Antigravity only. Duet requests and results still require manual transfer.
 
 Local SQLite data lives under `.codex/work/DashboardData/`. The app retains external session metadata for 30 days. Turn off observation or clear external history per folder under **Manage projects**. Requests and results saved through the app can be deleted separately. Keep this unencrypted database private.
 
 [The project skill](.agents/skills/assistant-dashboard/SKILL.md) lets Claude Code and Codex propose a task for each other or Gemini. Review the exact request under **Needs attention**. Retrieve the result from the original conversation. Quit the previous app before rebuilding the app and CLI together. Only one direct assignment runs at a time. There are no automatic retries.
 
-An animated ring marks active assistants. **Assistant settings** stores names, pictures, instructions and links locally. For Muse, enter an exact Ego Lite profile name under **Assistant settings** to open that account. Leave it blank for the default browser. **Usage → Auxiliary** separates recognised Obsidian logging sessions. Recommendations use local rules. Unattended routing and weekly scheduling are planned.
+An animated ring marks active assistants. **Assistant settings** stores names, pictures, instructions and links locally. **Usage → Auxiliary** separates recognised Obsidian logging sessions. Recommendations use local rules. Unattended routing and weekly scheduling are planned.
 
 **Usage** · In one matched comparison, both the app and a direct Codex request used 21,914 input tokens. Local session hooks can independently invoke other assistants. See [measurements and limitations](docs/demo-validation.md).
+
+## Chat with Muse and Dots
+
+In **Assistant settings**, enter the exact name of a signed-in Ego Lite profile for Muse and a specific Dots conversation link. Dots uses the default Ego Lite profile if its profile field is blank. Select the assistant in the composer, review the message and press **Send**. Projects have separate local histories. Messages to the same linked assistant share the remote conversation across projects. Use **Find existing answer** to look up an uncertain reply without resending.
+
+Open the lead assistant’s **inbox** in the sidebar and enable individual sources. While open, the app checks every 15 minutes. **Check now** runs the same check immediately. Keywords and links identify new Instagram and Threads updates and shared posts. Dots receives the original text. **General → Inbox** shows the source, text and delivery status. Forwarding may consume Dots quota. Web token counts are unknown. Duet report delivery still needs a dedicated chat and live verification. [Setup and validation in Korean](docs/handoffs.md#개인-비서)
 
 ## Project documents
 
 The detailed documents are in Korean.
 
-- [Product requirements v0.9 and 21 acceptance criteria](docs/requirements.md)
+- [Product requirements v0.10 and 24 acceptance criteria](docs/requirements.md)
 - [MVP milestones and effort estimates](docs/mvp-plan.md)
 - [Open decisions and recommendations](docs/mvp-decisions.md)
 - [Code reuse and implementation choices for OFFICESTRA and Codealong](docs/source-reuse.md)
