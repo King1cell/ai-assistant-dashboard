@@ -25,6 +25,7 @@ struct Profile: Equatable {
 struct Inspection {
     var model: String?
     var profile: Profile?
+    var configuration: ModelSettings?
     var accountSettings: Data?
     var limits: [Limit] = []
     var exhausted = false
@@ -72,6 +73,7 @@ struct Permission {
             quota = (try? await rpc.request("account/rateLimits/read", [:])) ?? [:]
         } else { quota = [:] }
         var info = Inspection(model: config.text("model"), limits: Limit.codex(quota))
+        info.configuration = ModelSettings(codex: config)
         info.exhausted = quota["ordinaryUsageAllowed"] as? Bool == false || info.limits.contains { $0.remaining == 0 }
         do { info.subscription = .success(try PlanAccess.codex(account: account, config: config, quota: quota)) }
         catch let issue as SubscriptionIssue {
@@ -92,7 +94,7 @@ struct Permission {
     }
 
     // One thread for the review and send steps. Inherit all effective settings.
-    func prepare(resuming prior: Job? = nil) async throws -> Inspection {
+    func prepare(resuming prior: Job? = nil, ephemeral: Bool = false) async throws -> Inspection {
         guard threadID.isEmpty else { throw DashboardError.blocked }
         try await rpc.initialize()
         let (snapshot, fingerprint) = try await snapshot()
@@ -109,7 +111,9 @@ struct Permission {
                   restored.objects("turns").last?.text("id") == turn else { throw DashboardError.changed }
             previous = prior
         } else {
-            response = try await rpc.request("thread/start", ["cwd": folder.path])
+            var options: Object = ["cwd": folder.path]
+            if ephemeral { options["ephemeral"] = true }
+            response = try await rpc.request("thread/start", options)
         }
         guard let id = response.object("thread").text("id") else { throw DashboardError.connection }
         threadID = id

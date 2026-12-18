@@ -10,6 +10,8 @@ struct CommandReview: Equatable {
     let settings: Data
     let subscription: String
     var commandWildcard = false
+    var permissionMode: String?
+    var customRules = false
 
     static func inspect(_ assistant: Assistant, at folder: URL) throws -> Self {
         // Recheck identity at send without repeating the quota command from review.
@@ -26,6 +28,8 @@ struct CommandReview: Equatable {
             guard let url = LocalTool.claude else { throw DashboardError.connection }
             var model: String?
             var effort = ""
+            var mode: String?
+            var customRules = false
             var hash = SHA256()
             for config in [home, folder].map({ $0.appendingPathComponent(".claude/settings.json") }) +
                 [folder.appendingPathComponent(".claude/settings.local.json")] {
@@ -36,15 +40,21 @@ struct CommandReview: Equatable {
                 try PlanAccess.checkClaudeSettings(values)
                 model = values.text("model") ?? model
                 effort = values.text("effortLevel") ?? effort
+                let permissions = values.object("permissions")
+                mode = permissions.text("defaultMode") ?? mode
+                customRules = customRules || hasRules(permissions)
             }
             let status = try query(url, ["auth", "status", "--json"], at: folder, loginStatus: true)
             let subscription = try PlanAccess.claude(status)
             // Bind review to this login without retaining the address or organization.
             let identity = ["email", "orgId", "planTier"].compactMap { status.text($0) }
             hash.update(data: try JSONEncoder().encode(identity))
-            model = ProcessInfo.processInfo.environment["ANTHROPIC_MODEL"] ?? model
+            let environment = ProcessInfo.processInfo.environment
+            model = environment["ANTHROPIC_MODEL"] ?? model
+            effort = environment["CLAUDE_CODE_EFFORT_LEVEL"] ?? effort
             let review = Self(assistant: assistant, folder: folder, executable: url, model: model ?? "Claude Code",
-                              effort: effort, settings: Data(hash.finalize()), subscription: subscription)
+                              effort: effort, settings: Data(hash.finalize()), subscription: subscription,
+                              permissionMode: mode, customRules: customRules)
             let limits = includeClaudeQuota ? claudeQuota(url, at: folder) : []
             return (review, limits)
         case .gemini:
@@ -77,10 +87,16 @@ struct CommandReview: Equatable {
             let allowed = policy.object("permissions")["allow"] as? [String] ?? []
             let review = Self(assistant: assistant, folder: folder, executable: url, model: model,
                               effort: info.text("effort") ?? "", settings: Data(hash.finalize()),
-                              subscription: "Google · Antigravity", commandWildcard: allowed.contains("command(*)"))
+                              subscription: "Google · Antigravity", commandWildcard: allowed.contains("command(*)"),
+                              permissionMode: policy.text("toolPermission"),
+                              customRules: hasRules(policy.object("permissions")))
             return (review, limits)
         default: throw DashboardError.blocked
         }
+    }
+
+    private static func hasRules(_ permissions: Object) -> Bool {
+        ["allow", "ask", "deny"].contains { !(permissions[$0] as? [String] ?? []).isEmpty }
     }
 
     // Only the built-in /usage command runs in safe mode. Normal turns keep the user's tools and hooks.

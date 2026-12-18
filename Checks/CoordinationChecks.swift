@@ -2,6 +2,18 @@ import Foundation
 
 extension DemoChecks {
     static func verifyCoordination() throws {
+        let connected: [Assistant] = [.claude, .codex, .gemini]
+        let scores: [Assistant: Int] = [.codex: 62, .gemini: 60]
+        try require(WorkKind.research.recommend(among: connected, scores: scores) == .codex &&
+                    WorkKind.coding.recommend(among: [.gemini], scores: scores) == .gemini,
+                    "R10 rank eligible models by benchmark first, skipping unavailable models")
+        try require(WorkKind.research.recommend(among: connected, scores: [:]) == .gemini &&
+                    WorkKind.writing.recommend(among: connected, scores: [:]) == .claude &&
+                    WorkKind.coding.recommend(among: connected, scores: [:]) == .codex,
+                    "R10 retain task recommendations without comparable scores")
+        try require(ArtificialAnalysis.score(.claude, id: "claude-opus-5", effort: "xhigh") == nil &&
+                    ArtificialAnalysis.score(.claude, id: "claude-opus-5", effort: "max") != nil,
+                    "R10 no substitution across reasoning efforts")
         let run = UUID()
         let request = LeadRequest(id: run, leader: .codex, helpers: [.claude, .gemini])
         let design = Assignment(agent: .claude, task: "화면 설계", reason: "디자인 검토")

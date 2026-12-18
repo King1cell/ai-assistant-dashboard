@@ -16,7 +16,7 @@ extension Assistant {
     }
 
     static func recommended(for text: String, among candidates: [Assistant], previous: Assistant? = nil) -> Assistant? {
-        WorkKind(text).priority(previous: previous).first(where: candidates.contains)
+        WorkKind(text).recommend(among: candidates, previous: previous)
     }
 }
 
@@ -35,6 +35,13 @@ enum WorkKind {
         } else if matches(["문장", "문서", "작성", "정리", "write", "draft", "document"]) {
             self = .writing
         } else { self = .followUp }
+    }
+
+    func recommend(among eligible: [Assistant], previous: Assistant? = nil,
+                   scores: [Assistant: Int] = [:]) -> Assistant? {
+        let order = priority(previous: previous).filter(eligible.contains)
+        guard let highest = order.compactMap({ scores[$0] }).max() else { return order.first }
+        return order.first { scores[$0] == highest }
     }
 
     func priority(previous: Assistant?) -> [Assistant] {
