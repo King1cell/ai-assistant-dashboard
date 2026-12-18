@@ -21,7 +21,9 @@ import Foundation
 
     convenience init(folder: URL) throws {
         guard let executable = LocalTool.codex else { throw DashboardError.connection }
-        try self.init(process: LocalTool.process(executable, ["app-server", "--listen", "stdio://"], folder: folder))
+        let server = LocalTool.process(executable, ["app-server", "--listen", "stdio://"],
+                                       folder: folder, skipObsidianSummary: true)
+        try self.init(process: server)
     }
 
     init(process p: Process) throws {

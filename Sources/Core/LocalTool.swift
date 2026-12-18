@@ -34,7 +34,7 @@ enum LocalTool {
             .first { fm.isExecutableFile(atPath: $0.path) }
     }
 
-    static func process(_ url: URL, _ args: [String], folder: URL) -> Process {
+    static func process(_ url: URL, _ args: [String], folder: URL, skipObsidianSummary: Bool = false) -> Process {
         let p = Process()
         p.executableURL = url
         p.arguments = args
@@ -42,6 +42,8 @@ enum LocalTool {
         p.standardError = FileHandle.nullDevice
         var env = ProcessInfo.processInfo.environment
         env["DASHBOARD_CHILD"] = "1"
+        // Cooperating SessionEnd loggers honor this guard before starting a second model.
+        if skipObsidianSummary { env["OBSIDIAN_LOG_HOOK"] = "1" }
         env["PATH"] = ["/usr/bin:/bin:/usr/sbin:/sbin", "/opt/homebrew/bin:/usr/local/bin",
                        FileManager.default.homeDirectoryForCurrentUser.path + "/.local/bin",
                        env["PATH"] ?? "/usr/bin"].joined(separator: ":")

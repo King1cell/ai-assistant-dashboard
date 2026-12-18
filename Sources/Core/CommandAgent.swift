@@ -145,7 +145,8 @@ struct CommandReview: Equatable {
         let args = claude ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
                              "--verbose", "--permission-prompt-tool", "stdio",
                              prior == nil ? "--session-id" : "--resume", session] : ["acp", "--stdio"]
-        let rpc = try RPC(process: LocalTool.process(check.executable, args, folder: folder))
+        let process = LocalTool.process(check.executable, args, folder: folder, skipObsidianSummary: claude)
+        let rpc = try RPC(process: process)
         channel = rpc
         defer { rpc.close(); pending.removeAll() }
         let prompt: Object
