@@ -45,11 +45,15 @@ In **Assistant settings**, enter the exact name of a signed-in Ego Lite profile 
 
 Open the lead assistant’s **inbox** in the sidebar and enable individual sources. While open, the app checks every 15 minutes. **Check now** runs the same check immediately. Keywords and links identify new Instagram and Threads updates and shared posts. Dots receives the original text. **General → Inbox** shows the source, text and delivery status. Forwarding may consume Dots quota. Web token counts are unknown. Duet report delivery still needs a dedicated chat and live verification. [Setup and validation in Korean](docs/handoffs.md#개인-비서)
 
+Choose **Shared posts** in the inbox to browse photos and reels shared with Muse. Use **View posts** in a message to open its linked media. The viewer uses a temporary web session. Choose **Open original** if the site requires sign-in.
+
+Schedule a recurring briefing in Muse and enable the corresponding source in the dashboard. After building, `Scripts/morning.sh enable` optionally registers a per-user macOS LaunchAgent to open the dashboard in the background at 09:05 local time if closed. Run `Scripts/morning.sh disable` to remove that registration. Manage the research schedule separately in Muse.
+
 ## Project documents
 
 The detailed documents are in Korean.
 
-- [Product requirements v0.10 and 24 acceptance criteria](docs/requirements.md)
+- [Product requirements v0.11 and 26 acceptance criteria](docs/requirements.md)
 - [MVP milestones and effort estimates](docs/mvp-plan.md)
 - [Open decisions and recommendations](docs/mvp-decisions.md)
 - [Code reuse and implementation choices for OFFICESTRA and Codealong](docs/source-reuse.md)

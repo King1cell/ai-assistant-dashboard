@@ -52,6 +52,10 @@ open ".codex/work/AI Assistant Dashboard.app"
 
 연결 이후의 인스타그램·스레드 동향과 공유 게시물을 키워드와 링크로 골라 Dots에 원문으로 보냅니다. **일반 → 받은 소식**에 원문과 수신 상태가 저장됩니다. 전달할 때 Dots 사용량이 발생할 수 있고, 웹 대화 토큰 수는 미확인으로 표시합니다. [지원 범위와 검증 기록](docs/handoffs.md#개인-비서)
 
+**공유 게시물**에서 연결한 Muse 대화에 보낸 사진 게시물과 릴스를 살펴봅니다. 받은 소식에서는 **게시물 보기**를 누릅니다. 영상이 보이면 **재생 / 일시 정지**를 사용할 수 있습니다. 로그인이 필요하면 **원본 열기**로 연결한 브라우저에서 확인합니다.
+
+**아침 브리핑**은 Muse에서 조사를 예약하고 대시보드에서 전달할 출처를 켭니다. 선택 사항인 `Scripts/morning.sh enable`은 Mac 현지 시각 09시 05분에 꺼진 앱을 백그라운드로 엽니다. `Scripts/morning.sh disable`로 자동 열기를 중지합니다. [예약과 전달 설정](docs/handoffs.md#아침-브리핑과-공유-게시물)
+
 ## 에이전트 간 위임
 
 [전용 스킬과 검증 결과](docs/handoffs.md) · Claude Code와 Codex가 서로 또는 Gemini에 일을 맡기고 원래 대화에서 답변을 읽습니다. **확인 필요**에서 폴더와 요청을 검토합니다. 한 번에 한 건을 실행하며 자동 재시도는 없습니다. 앱을 업데이트할 때 이전 버전을 종료하고 앱과 CLI를 함께 빌드하세요.
@@ -62,7 +66,7 @@ open ".codex/work/AI Assistant Dashboard.app"
 
 ## 문서
 
-- [PRD v0.10과 인수 기준 24개](docs/requirements.md)
+- [PRD v0.11과 인수 기준 26개](docs/requirements.md)
 - [MVP 개발 순서와 예상 일정](docs/mvp-plan.md)
 - [개발 단계별로 결정할 사항과 추천안](docs/mvp-decisions.md)
 - [OFFICESTRA·Codealong에서 재사용할 코드와 직접 개발할 기능](docs/source-reuse.md)
