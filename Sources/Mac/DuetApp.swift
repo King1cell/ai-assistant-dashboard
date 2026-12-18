@@ -21,7 +21,7 @@ struct DuetApp {
                     draftService: name)
     }
 
-    private func signedByAnthropic() -> Bool {
+    static func signedByAnthropic(_ url: URL) -> Bool {
         var code: SecStaticCode?
         var requirement: SecRequirement?
         let rule = "anchor apple generic and identifier \"\(Self.identifier)\" and certificate leaf[subject.OU] = \"Q6L2SF6YDW\""
@@ -33,7 +33,7 @@ struct DuetApp {
     }
 
     @MainActor func open(activate: Bool = true) async -> Bool {
-        guard await Task.detached(priority: .userInitiated, operation: { signedByAnthropic() }).value else { return false }
+        guard await Task.detached(priority: .userInitiated, operation: { Self.signedByAnthropic(url) }).value else { return false }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = activate
         config.addsToRecentItems = false

@@ -48,6 +48,26 @@ extension DemoChecks {
                             "https://www.instagram.com/reel/example/", "https://www.threads.com/@example/post/demo"],
                     "R26 photo, reel and Threads post links without tracking or duplicates")
 
+        let messages = [
+            "TEST|건의|0000000000000001|즐겨찾기 추가 요청",
+            "TEST|문의|0000000000000002|언어 변경 방법 문의",
+            "TEST|애플|0000000000000003|스토어 지표 보고서 발행",
+            "TEST|일반|0000000000000004|뉴스레터 도착",
+            "TEST|일반|0000000000000005|인증번호 123456",
+            "TEST|일반|0000000000000006|기밀 자료",
+            "TEST|일반|0000000000000007|민감정보 포함",
+            "OTHER|일반|0000000000000008|다른 채널"
+        ].compactMap { DuetMail(line: $0, tag: "TEST") }
+        let digest = try DuetMail.report(messages, in: db) ?? ""
+        try require(digest.contains("새 메일 7건") && digest.contains("앱 건의 1건\n• 즐겨찾기 추가 요청") &&
+                    digest.contains("앱 문의 1건\n• 언어 변경 방법 문의") &&
+                    digest.contains("애플 보고서 1건\n• 스토어 지표 보고서 발행") &&
+                    digest.contains("기타 메일 4건\n• 뉴스레터 도착") &&
+                    !["000000000000", "123456", "기밀 자료", "민감정보 포함", "다른 채널"].contains(where: digest.contains),
+                    "R29 group all new mail without identifiers, codes or sensitive contents")
+        try require(try DuetMail.report([], in: db) == nil && DuetMail.report(messages, in: reopened) == nil,
+                    "R29 no report for an empty hour or previously delivered messages")
+
         let resting = AvatarPose.idle
         let working = AvatarPose.working
         try require(resting.row != working.row &&

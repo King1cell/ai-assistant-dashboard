@@ -17,6 +17,10 @@ case "${1:-}" in
         "${compiler[@]}" Sources/Core/*.swift Checks/*.swift -o "$work/Checks"
         "$work/Checks" "$work"
         ;;
+    duet-mail)
+        "${compiler[@]}" Sources/Core/*.swift Scripts/DuetMailSetup.swift -o "$work/DuetMailSetup"
+        "$work/DuetMailSetup" "${2:-status}"
+        ;;
     build)
         "${compiler[@]}" Sources/Core/*.swift Sources/CLI/*.swift -o "$work/dashboard"
         app="$work/AI Assistant Dashboard.app"
@@ -33,5 +37,5 @@ case "${1:-}" in
         touch "$app"
         echo "$app"
         ;;
-    *) echo "Usage: $0 build|check [--legacy-driver]" >&2; exit 2 ;;
+    *) echo "Usage: $0 build|check|duet-mail [status|enable|disable] [--legacy-driver]" >&2; exit 2 ;;
 esac

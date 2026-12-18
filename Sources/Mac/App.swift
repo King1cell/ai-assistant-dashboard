@@ -89,6 +89,9 @@ struct RootView: View {
                         await state.briefings.poll(in: state)
                         await state.syncProfiles()
                     }
+                } else if state.briefings.settings.mail?.issue == .permission && DuetMailbox.hasAccess &&
+                            !state.briefings.running && state.canCompose {
+                    Task { await state.briefings.poll(in: state, mailOnly: true) }
                 } else if state.syncing.isEmpty && !state.briefings.running {
                     await state.syncProfiles()
                 }

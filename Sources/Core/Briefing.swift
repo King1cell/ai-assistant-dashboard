@@ -2,11 +2,13 @@ import Foundation
 import CryptoKit
 
 enum Feed: String, Codable, CaseIterable, Identifiable {
-    case muse, instagram, duet
+    case muse, instagram, duet, mail
+    static let webSources = allCases.filter { $0 != .mail }
     var id: String { rawValue }
-    var assistant: Assistant { self == .duet ? .duet : .muse }
+    var assistant: Assistant { self == .duet || self == .mail ? .duet : .muse }
 
     func accepts(_ message: WebMessage) -> Bool {
+        guard self != .mail else { return false }
         let text = message.text.lowercased()
         func mentions(_ terms: [String]) -> Bool { terms.contains(where: text.contains) }
         if self == .duet {
@@ -32,12 +34,13 @@ struct Subscription: Codable, Equatable {
 }
 
 struct Briefing: Codable {
+    var mail: DuetMailLink?
     var feeds: [String: Subscription] = [:]
     var conversation = "feed-" + UUID().uuidString
 
     mutating func connect(_ feed: Feed, source: WebDestination, recipient: WebDestination,
                           baseline: WebReceipt) throws {
-        guard baseline.status == .read, let last = baseline.messages?.last, !last.id.isEmpty,
+        guard feed != .mail, baseline.status == .read, let last = baseline.messages?.last, !last.id.isEmpty,
               source.service == (feed == .duet ? .duet : .muse), recipient.service == .dots else {
             throw DashboardError.blocked
         }
