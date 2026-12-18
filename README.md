@@ -39,7 +39,7 @@ open ".codex/work/AI Assistant Dashboard.app"
 | Claude Code | 기존 구독으로 직접 실행, 외부 세션 관찰, 기록용 부가 호출 분리 |
 | Codex | ChatGPT 로그인과 데스크톱에 포함된 실행 도구로 요청 제출, 결과 복원, 한도 확인. 승인·중지는 실제 검증 중 |
 | Gemini | Antigravity로 직접 실행, 응답 모델과 공유 한도 확인 |
-| Meta Muse · ChatGPT Dots | 기존 대화로 보내기, 답변 받기, 선택한 Muse 소식을 Dots로 전달 |
+| Meta Muse · ChatGPT Dots | 기존 대화로 보내기, 답변 받기, 원본 프로필 동기화, 선택한 Muse 소식을 Dots로 전달 |
 | Claude Duet | 요청 준비와 결과 붙여넣기. 보고서 수신은 전용 대화 연결 후 실계정 검증 필요 |
 
 앱 기록은 `.codex/work/DashboardData/`의 로컬 SQLite에 보관합니다. 관찰 대상인 외부 CLI 세션은 본문을 저장하지 않습니다. 관찰한 메타데이터는 30일간 유지하며 **프로젝트 관리**에서 관찰을 끄거나 외부 기록을 지울 수 있습니다. 앱에 직접 맡긴 요청과 결과는 개별 삭제할 수 있습니다. 개인 자료가 포함될 수 있으니 DB와 `.codex/`를 공유하지 마세요.
@@ -51,6 +51,8 @@ open ".codex/work/AI Assistant Dashboard.app"
 3. 왼쪽 **Dots 소식**에서 원하는 출처만 켭니다. 메뉴 이름은 대표 비서의 표시 이름을 따릅니다. 앱이 열려 있으면 15분마다 확인합니다. **지금 확인**으로 바로 조회할 수 있습니다.
 
 연결 이후의 인스타그램·스레드 동향과 공유 게시물을 키워드와 링크로 골라 Dots에 원문으로 보냅니다. **일반 → 받은 소식**에 원문과 수신 상태가 저장됩니다. 전달할 때 Dots 사용량이 발생할 수 있고, 웹 대화 토큰 수는 미확인으로 표시합니다. [지원 범위와 검증 기록](docs/handoffs.md#개인-비서)
+
+**비서 설정 → 원본 프로필 동기화**를 켜고 저장하면 이름·아바타·지침이 원본을 따릅니다. 비서별로 켤 수 있고 **지금 동기화**로 바로 확인할 수 있습니다. 원본에 동작이 있으면 아이콘에서 재생합니다. [동기화 주기와 지원 형식](docs/handoffs.md#원본-프로필-동기화)
 
 **공유 게시물**에서 연결한 Muse 대화에 보낸 사진 게시물과 릴스를 살펴봅니다. 받은 소식에서는 **게시물 보기**를 누릅니다. 영상이 보이면 **재생 / 일시 정지**를 사용할 수 있습니다. 로그인이 필요하면 **원본 열기**로 연결한 브라우저에서 확인합니다.
 
@@ -66,7 +68,7 @@ open ".codex/work/AI Assistant Dashboard.app"
 
 ## 문서
 
-- [PRD v0.11과 인수 기준 26개](docs/requirements.md)
+- [PRD v0.12와 인수 기준 28개](docs/requirements.md)
 - [MVP 개발 순서와 예상 일정](docs/mvp-plan.md)
 - [개발 단계별로 결정할 사항과 추천안](docs/mvp-decisions.md)
 - [OFFICESTRA·Codealong에서 재사용할 코드와 직접 개발할 기능](docs/source-reuse.md)
