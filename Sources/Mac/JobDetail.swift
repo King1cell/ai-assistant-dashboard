@@ -7,7 +7,8 @@ struct JobDetail: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Avatar(assistant: job.assistant, picture: state.identity(job.assistant).avatar)
+                Avatar(assistant: job.assistant, picture: state.identity(job.assistant).avatar,
+                       pose: job.stage.active ? .working : .idle)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(state.name(job.assistant)).font(.headline)
                     Text(job.source + " · " + state.projectLabel(job.project))

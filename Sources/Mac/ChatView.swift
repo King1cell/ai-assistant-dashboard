@@ -128,7 +128,8 @@ private struct MessageView: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 9) {
-                    Avatar(assistant: job.assistant, picture: state.identity(job.assistant).avatar)
+                    Avatar(assistant: job.assistant, picture: state.identity(job.assistant).avatar,
+                           pose: job.stage.active ? .working : .idle, animate: state.chat?.last.id == job.id)
                         .scaleEffect(0.8).frame(width: 29, height: 29)
                     Text(state.name(job.assistant)).font(.headline).lineLimit(1)
                     if job.automatic == true {

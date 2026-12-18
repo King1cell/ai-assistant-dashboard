@@ -41,10 +41,14 @@ struct RootView: View {
     var body: some View {
         @Bindable var center = state.briefings
         WorkspaceView(state: state)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await state.syncProfiles(returning: true) }
+        }
         .background(Color.surface)
         .sheet(isPresented: $state.composing) { Composer(state: state) }
         .sheet(isPresented: $state.managing) { ProjectSettings(state: state) }
         .sheet(isPresented: $center.showing) { BriefingPanel(state: state) }
+        .environment(\.avatarMotions, state.motions)
         .alert(tr("확인 필요", "Needs attention"),
                isPresented: Binding(get: { state.notice != nil }, set: { if !$0 { state.notice = nil } })) {
             Button(tr("확인", "OK")) { state.notice = nil }
@@ -63,18 +67,49 @@ struct RootView: View {
                 await state.scan()
                 if Date() >= nextCheck && state.canCompose && !state.briefings.running {
                     nextCheck = Date().addingTimeInterval(900)
-                    Task { await state.briefings.poll(in: state) }
+                    Task {
+                        await state.briefings.poll(in: state)
+                        await state.syncProfiles()
+                    }
+                } else if state.syncing.isEmpty && !state.briefings.running {
+                    await state.syncProfiles()
                 }
             }
         }
     }
 }
 
+private struct AvatarMotionsKey: EnvironmentKey {
+    static let defaultValue: [Assistant: ProfileMotion] = [:]
+}
+
+extension EnvironmentValues {
+    var avatarMotions: [Assistant: ProfileMotion] {
+        get { self[AvatarMotionsKey.self] }
+        set { self[AvatarMotionsKey.self] = newValue }
+    }
+}
+
 struct Avatar: View {
     let assistant: Assistant
     var picture: Data?
+    var pose: AvatarPose = .idle
+    var animate = true
+    @Environment(\.avatarMotions) private var motions
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    @State private var hovering = false
+
     var body: some View {
-        if let picture, let image = NSImage(data: picture) {
+        if let motion = motions[assistant], animate, !reduced {
+            TimelineView(.animation(minimumInterval: 1 / 15, paused: phase != .active)) { time in
+                if let image = motion.image(hovering && pose == .idle ? .waving : pose, at: time.date) {
+                    Image(nsImage: image).resizable().scaledToFit()
+                }
+            }
+            .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 10))
+            .accessibilityLabel(assistant.id).onHover { hovering = $0 }
+        } else if let picture, let image = NSImage(data: picture) {
             Image(nsImage: image).resizable().scaledToFill().frame(width: 36, height: 36)
                 .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityLabel(assistant.id)
         } else {

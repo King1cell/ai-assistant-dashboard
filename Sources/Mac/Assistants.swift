@@ -30,7 +30,8 @@ struct AgentGrid: View {
                         state.navigate(.assistant(agent))
                     } label: {
                         VStack(spacing: 7) {
-                            Avatar(assistant: agent, picture: state.identity(agent).avatar)
+                            Avatar(assistant: agent, picture: state.identity(agent).avatar,
+                                   pose: working ? .working : waiting ? .waiting : .idle)
                                 .overlay { if working { ActivityRing(tint: agent.tint) } }
                                 .overlay(alignment: .bottomTrailing) {
                                     if working {
@@ -99,6 +100,8 @@ struct IdentityEditor: View {
     @State private var assistant: Assistant
     @State private var identity: Identity
     @State private var message = ""
+    private var syncing: Bool { assistant.browserChat && identity.syncProfile == true }
+    private var busy: Bool { state.syncing.contains(assistant) }
     @Environment(\.dismiss) private var dismiss
 
     init(state: Dashboard, assistant: Assistant) {
@@ -113,44 +116,91 @@ struct IdentityEditor: View {
             Picker(tr("비서", "Assistant"), selection: $assistant) {
                 ForEach([Assistant.dots, .muse, .duet]) { option in Text(option.id).tag(option) }
             }.pickerStyle(.segmented).labelsHidden()
-                .disabled(identity != state.identity(assistant))
+                .disabled(identity != state.identity(assistant) || busy)
                 .onChange(of: assistant) { _, next in identity = state.identity(next); message = "" }
             HStack {
-                Avatar(assistant: assistant, picture: identity.avatar)
-                TextField(tr("이름", "Name"), text: $identity.name)
-                Button(tr("사진 선택", "Choose photo")) { pickImage() }
-                if identity.avatar != nil {
+                Avatar(assistant: assistant, picture: identity.avatar, animate: syncing)
+                TextField(tr("이름", "Name"), text: $identity.name).disabled(syncing)
+                if !syncing { Button(tr("사진 선택", "Choose photo")) { pickImage() } }
+                if !syncing && identity.avatar != nil {
                     Button(tr("제거", "Remove")) { identity.avatar = nil }
                 }
             }
+            if assistant.browserChat {
+                HStack {
+                    Toggle(tr("원본 프로필 동기화", "Sync original profile"), isOn: Binding(
+                        get: { syncing }, set: { identity.syncProfile = $0 }))
+                    .toggleStyle(.switch).controlSize(.small).disabled(busy)
+                    Spacer()
+                    if busy {
+                        ProgressView().controlSize(.small)
+                    } else if syncing && identity == state.identity(assistant) {
+                        Button(tr("지금 동기화", "Sync now")) {
+                            let agent = assistant
+                            Task {
+                                await state.syncProfile(agent, fromSettings: true)
+                                if agent == assistant { identity = state.identity(agent) }
+                            }
+                        }
+                    }
+                }
+                if syncing { syncStatus }
+            }
             Text(tr("기존 비서 주소", "Assistant link")).font(.headline)
-            TextField(Identity().destination(for: assistant)?.absoluteString ?? "", text: $identity.address)
+            TextField(Identity().destination(for: assistant)?.absoluteString ?? "", text: $identity.address).disabled(busy)
             HStack {
                 Text(tr("에고라이트 프로필", "Ego Lite profile"))
                 TextField(assistant == .muse ? tr("프로필 이름 필수", "Profile name required") : tr("기본 프로필", "Default profile"),
-                          text: Binding(get: { identity.egoProfile ?? "" }, set: { identity.egoProfile = $0 }))
+                          text: Binding(get: { identity.egoProfile ?? "" }, set: { identity.egoProfile = $0 })).disabled(busy)
             }
             AssistantLink(identity: identity, assistant: assistant)
             Text(tr("내 지침", "My instructions")).font(.headline)
-            TextEditor(text: $identity.instructions).frame(height: 105).padding(6)
+            TextEditor(text: $identity.instructions).disabled(syncing).frame(height: syncing ? 70 : 105).padding(6)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))
                 .accessibilityLabel(tr("내 지침", "My instructions"))
-            Text(tr("이 Mac에만 저장해요. 원래 비서의 대화와 기억은 해당 서비스에 남아요. 지침은 보낼 때 선택할 수 있어요.",
-                    "Saved locally. Chats and memory stay with the original service. Include instructions when needed."))
+            Text(syncing ? tr("15분마다 이름·사진·지침을 가져와요. 원본 앱에서 수정하세요.",
+                              "Name, picture and instructions sync every 15 minutes. Edit in the original app.") :
+                tr("이 Mac에만 저장해요. 원래 비서의 대화와 기억은 해당 서비스에 남아요. 지침은 보낼 때 선택할 수 있어요.",
+                   "Saved locally. Chats and memory stay with the original service. Include instructions when needed."))
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(Color.quiet)
             if !message.isEmpty { Text(message).foregroundStyle(Color.warning) }
             HStack {
-                Button(tr("프로필 가져오기", "Import profile")) { importProfile() }
+                Button(tr("프로필 가져오기", "Import profile")) { importProfile() }.disabled(syncing || busy)
                     .help(tr("복사한 프로필 JSON 또는 사진을 가져와요.", "Import a copied profile JSON or image."))
                 Spacer()
                 Button(tr("취소", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(tr("저장", "Save")) {
                     identity.name = identity.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    do { try state.saveIdentity(identity, for: assistant); dismiss() }
+                    do {
+                        if syncing && WebDestination(assistant, identity: identity) == nil { throw DashboardError.blocked }
+                        try state.saveIdentity(identity, for: assistant)
+                        dismiss()
+                    }
                     catch { message = tr("공식 주소와 이름, 지침 길이를 확인해 주세요.", "Check the service URL, name and instructions.") }
-                }.keyboardShortcut(.defaultAction)
+                }.keyboardShortcut(.defaultAction).disabled(busy)
             }
-        }.padding(26).frame(width: 495)
+        }.padding(24).frame(width: 495)
+            .onAppear { state.editingProfile = true }
+            .onDisappear {
+                state.editingProfile = false
+                Task { await state.syncProfiles() }
+            }
+    }
+
+    @ViewBuilder private var syncStatus: some View {
+        if identity != state.identity(assistant) {
+            Text(tr("저장하면 원본으로 바뀌어요.", "Save to use the original profile."))
+                .foregroundStyle(Color.quiet)
+        } else if state.profileErrors.contains(assistant) {
+            Text(tr("동기화 보류 · 기존 프로필 유지", "Sync paused · Previous profile kept"))
+                .foregroundStyle(Color.warning)
+        } else if let checked = state.profileChecks[assistant] {
+            HStack(spacing: 6) {
+                Text(state.motions[assistant] != nil ? tr("애니메이션", "Animated") : tr("정지 이미지", "Still image"))
+                Text("·")
+                Text(checked, style: .time)
+            }.foregroundStyle(Color.quiet)
+        }
     }
 
     private func pickImage() {

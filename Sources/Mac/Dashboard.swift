@@ -57,6 +57,12 @@ enum Screen: Equatable {
     private(set) var permission: Permission?
     private(set) var active: String?
     private(set) var identities: [String: Identity] = [:]
+    private(set) var motions: [Assistant: ProfileMotion] = [:]
+    private(set) var syncing = Set<Assistant>()
+    private(set) var profileErrors = Set<Assistant>()
+    private(set) var profileChecks: [Assistant: Date] = [:]
+    private var profileAttempts: [Assistant: Date] = [:]
+    var editingProfile = false
     private(set) var commandReview: CommandReview?
     private var command: CommandAgent?
     private(set) var reviewing: Job?
@@ -136,6 +142,12 @@ enum Screen: Equatable {
             stored.add(local.path, observing: false)
             try db.save(stored)
             identities = try db.identities()
+            for agent in [Assistant.dots, .muse] where identity(agent).syncProfile == true {
+                if let data = try? db.animation(agent) {
+                    motions[agent] = try? ProfileMotion(data: data)
+                    if motions[agent] == nil { profileErrors.insert(agent) }
+                }
+            }
             try briefings.open(db)
             workspace = stored
             store = db
@@ -416,9 +428,21 @@ enum Screen: Equatable {
               identity.name.count <= 48, identity.instructions.utf8.count <= 32768,
               (identity.avatar?.count ?? 0) <= 1048576 else { throw DashboardError.blocked }
         var next = identities
-        next[assistant.id] = identity
-        try store.saveIdentities(next)
+        var updated = identity
+        let old = self.identity(assistant)
+        let reset = updated.syncProfile != true || old.address != updated.address ||
+            old.browserProfile != updated.browserProfile || old.avatar != updated.avatar
+        if reset { updated.profileDigest = nil }
+        next[assistant.id] = updated
+        try store.transaction {
+            try store.saveIdentities(next)
+            if reset { try store.saveAnimation(nil, for: assistant) }
+        }
         identities = next
+        if reset { motions[assistant] = nil }
+        profileErrors.remove(assistant)
+        profileChecks[assistant] = nil
+        profileAttempts[assistant] = nil
     }
 
     func exclusion(_ assistant: Assistant) -> String? {
@@ -787,5 +811,58 @@ enum Screen: Equatable {
             permission = live.permission
             update(job)
         } catch { notice = tr("응답을 확인할 수 없어요.", "No confirmation received.") }
+    }
+}
+
+extension Dashboard {
+    // A slow browser read must never replace a draft or apply to a different connection.
+    func syncProfiles(returning: Bool = false) async {
+        guard canCompose, !editingProfile, !briefings.running, syncing.isEmpty else { return }
+        for agent in [Assistant.dots, .muse] where identity(agent).syncProfile == true {
+            guard canCompose, !editingProfile, !Task.isCancelled else { return }
+            if let last = profileAttempts[agent], Date().timeIntervalSince(last) < (returning ? 60 : 900) { continue }
+            await syncProfile(agent)
+        }
+    }
+
+    func syncProfile(_ agent: Assistant, fromSettings: Bool = false) async {
+        let original = identity(agent)
+        guard let store, let general, agent.browserChat, original.syncProfile == true,
+              canCompose, !syncing.contains(agent), fromSettings || !editingProfile else { return }
+        syncing.insert(agent)
+        defer { syncing.remove(agent) }
+        profileAttempts[agent] = Date()
+        do {
+            guard let destination = WebDestination(agent, identity: original) else { throw DashboardError.blocked }
+            let folder = URL(fileURLWithPath: general).deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("tmp")
+            let digest = profileErrors.contains(agent) ? nil : original.profileDigest
+            let (profile, media) = try await EgoSession.profile(destination, after: digest, folder: folder)
+            var thumbnail: Data?, animation: Data?
+            if let media {
+                (thumbnail, animation) = try await Task.detached(priority: .utility) {
+                    try await ProfileMotion.prepare(media, video: profile.video, agent: agent, folder: folder)
+                }.value
+            }
+            guard !Task.isCancelled, canCompose, fromSettings || !editingProfile, identity(agent) == original
+            else { profileAttempts[agent] = nil; return }
+            let result = try profile.merged(into: identity(agent), for: agent, expected: original, thumbnail: thumbnail)
+            if result != original || animation != nil {
+                var next = identities
+                next[agent.id] = result
+                let motion = try animation.map(ProfileMotion.init(data:))
+                try store.transaction {
+                    guard try store.identities()[agent.id] == original else { throw DashboardError.changed }
+                    try store.saveIdentities(next)
+                    if media != nil { try store.saveAnimation(animation, for: agent) }
+                }
+                if media != nil { motions[agent] = motion }
+                identities = next
+            }
+            profileChecks[agent] = Date()
+            profileErrors.remove(agent)
+        } catch {
+            if identity(agent) == original { profileErrors.insert(agent) }
+        }
     }
 }
