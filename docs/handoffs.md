@@ -12,7 +12,7 @@
 | Claude Code | [설치된 공식 실행 파일](https://code.claude.com/docs/en/legal-and-compliance)의 `claude auth login --claudeai` | Claude 구독 로그인, 직접 제공 경로, 요금제, 프로젝트의 키·제공자 설정. [구독 사용 기준](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) |
 | Gemini | [Antigravity CLI](https://antigravity.google/docs/install/?tab=cli)의 `agy login` | Google OAuth 상태, 기본 제공자 설정, Gemini 모델과 남은 한도. Google 요금제 이름은 추정하지 않는다. |
 
-- 검토와 제출 직전에 로그인과 실행 설정을 대조한다. API 키나 외부 제공자 설정이 감지되거나 구독 경로가 불명확하면 해당 단계는 실행하지 않는다. 다른 모델로 자동 재시도하지 않는다. 계정·요금제·한도 확인은 모델을 호출하지 않는다.
+- 검토와 제출 직전에 로그인과 실행 설정을 대조한다. 모델 실행용 API 키나 외부 제공자 설정이 감지되거나 구독 경로가 불명확하면 해당 단계는 실행하지 않는다. 다른 모델로 자동 재시도하지 않는다. 계정·요금제·한도 확인은 모델을 호출하지 않는다.
 - 별도 API 결제로 전환하는 기능은 없다. 서비스에서 사용자가 켜 둔 [Claude 초과 사용](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans)이나 [Antigravity 추가 크레딧](https://antigravity.google/docs/cli/credits/) 등은 각 계정의 설정을 따른다. 대시보드는 이 설정이나 외부 훅의 결제 경로를 변경하지 않는다.
 - Claude Code의 [`/usage` 명령](https://code.claude.com/docs/en/commands)으로 5시간, 전체 주간, 모델·서비스별 주간 한도를 조회한다. [공식 보고서](https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport)의 사용률을 100%에서 빼고 갱신 시각을 현지 시간으로 표시한다. 특정 모델의 한도가 소진돼도 전체 계정의 한도와 구분한다.
 - 한도 조회에만 도구와 세션 저장을 끈다. 조회가 실패하거나 정상 종료와 모델 실행 0회를 확인하지 못하면 숫자를 표시하지 않는다. Claude Code 2.1.346에서 계정 확인, 새로고침, 전송 전 확인과 재시작을 검증했다. 한도 명령의 모델 실행, 입력·출력·캐시 토큰, 검증 중 작업 제출은 모두 0이었다.
@@ -21,21 +21,35 @@
 
 ## 메인 선택
 
-입력창의 담당 버튼을 열면 이 프로젝트의 모델, 추론 강도, 권한과 [Artificial Analysis 종합 지수](https://artificialanalysis.ai/)가 나온다. 실행 도구에서 모델을 바꾼 뒤에는 선택창의 새로고침을 누른다. 모델 이름에 포인터를 두면 설정 원문을 확인할 수 있다. 전송 전 화면에서는 실제로 준비한 메인과 참여 후보를 다시 확인한다.
+**자동 배분**은 이 프로젝트에서 구독과 남은 한도를 확인한 모델을 대상으로 한다. 에이전트마다 기존 앱의 활성 모델과 추론 강도를 사용한다. 복합 요청은 마지막에 요구한 결과물을 우선한다. 예를 들어 ‘자료를 조사해서 코드를 작성해 줘’에는 코딩 점수를 쓴다.
 
-- Codex는 프로젝트 설정을 읽는다. 설정에 접근 범위나 승인 방식이 없으면 **Codex 권한 확인**을 눌러 임시 세션에서 확인한다. 메인은 전송 전 준비한 세션을 사용한다. 협업 후보는 임시 세션으로 확인하고 위임 시 다시 대조한다. 권한 확인용 메시지는 보내지 않는다.
-- Claude Code는 사용자·프로젝트·로컬 설정의 모델과 추론 강도, 기본 승인 모드와 별도 규칙 유무를 표시한다. Gemini는 Antigravity의 활성 모델과 추론 수준, 명령 허용 규칙을 표시한다. 이 표시는 개별 도구의 모든 권한이나 macOS 파일 접근 권한을 보장하지 않는다.
-- 직접 지정한 담당은 고정한다. Mac 앱의 자동 배분과 협업 계획 추천은 연결·구독과 사용 가능한 잔여 한도를 확인한 후보 중 종합 지수가 가장 높은 모델을 고른다. 동점이거나 일치하는 점수가 하나도 없으면 조사에 Gemini, 설계·검토에 Claude Code, 구현에 Codex를 우선한다. 짧은 후속 요청에서는 이전 담당을 우선한다. 하위 위임은 메인에게 허용 후보의 지수와 잔여 한도를 제공해 판단을 맡긴다. 개인 비서는 요청별 허용이 필요하다.
-- 모델과 추론 강도가 모두 일치하는 경우만 비교한다. **—**는 비교할 값이 없다는 뜻이다. 지수는 여러 분야의 종합 평가이며 특정 작업의 성공률이나 구독 잔여율을 뜻하지 않는다. 대화 내용은 벤치마크 사이트에 전송하지 않는다.
+| 작업 | 점수 출처 | 점수 비교가 어려울 때 |
+|---|---|---|
+| 코딩 | [Artificial Analysis Coding Index](https://artificialanalysis.ai/data-api/docs/reference), 부족하면 [BenchLeader Coding](https://www.benchleader.com/methodology) | Codex → Claude Code → Gemini |
+| 조사와 검색 | [Arena Search](https://arena.ai/leaderboard/chat/search) | Gemini → Claude Code → Codex |
+| UI 디자인 | [Arena WebDev](https://arena.ai/leaderboard/webdev) | Claude Code → Codex → Gemini |
+| 글쓰기와 검토 | [Arena Text](https://arena.ai/leaderboard/text) | Claude Code → Codex → Gemini |
 
-2026-12-18에 공개 모델 페이지의 **Intelligence Index**를 확인했다. [GPT-6.3 Astra](https://artificialanalysis.ai/models/gpt-6-3-astra), [Gemini 4 Neon](https://artificialanalysis.ai/models/gemini-4-neon), [Gemini 4 Argon](https://artificialanalysis.ai/models/gemini-4-argon), [Claude Opus 5](https://artificialanalysis.ai/models/claude-opus-5), [Claude Opus 5.5](https://artificialanalysis.ai/models/claude-opus-5-5), [Claude Fable 5.2](https://artificialanalysis.ai/models/claude-fable-5-2)를 참조한다. 앱은 [로컬 비교표](../Sources/Core/ModelSettings.swift)를 사용한다. 새로고침은 실행 설정과 한도를 다시 조회한다. 지수는 앱에서 실시간 갱신하지 않으며 비교표를 갱신할 때 같은 시점의 평가와 표시 날짜를 함께 바꾼다.
+- 같은 출처와 작업에서 모델명과 추론 강도가 각각 일치하는 후보가 두 개 이상일 때만 점수가 높은 모델을 우선한다. 서로 다른 지표의 숫자는 합산하지 않는다. 동점이면 표의 순서로 고른다. 짧은 후속 요청에서는 이전 담당을 우선한다. 하위 위임에는 이번에 허용한 후보끼리 비교할 수 있는 점수만 전달한다.
+- **메인 선택 → 모델명 → 이 대화에 적용**으로 직접 정한 담당은 고정한다. 모델이 제공하는 강도가 두 가지 이상이면 슬라이더로 조절한다. 수동 설정은 이 대화의 메인과 최종 검토에만 적용한다. 자동 배분을 다시 고르면 기존 앱의 설정을 따른다. 선택창에서 새로고침하면 실행 도구의 모델 목록과 계정 상태를 다시 읽는다.
+- 권한은 상세 화면과 전송 전에 확인한다. Codex 설정에 권한이 없으면 **세션 권한 확인**으로 메시지 없이 임시 세션을 연다. Claude Code의 기본 승인 모드와 별도 규칙, Antigravity의 명령 허용 규칙은 그대로 유지한다. 표시한 규칙은 macOS 파일 접근 권한까지 보장하지 않는다.
+
+### 벤치마크 연결
+
+1. **계정 및 구독 → 벤치마크**에서 [무료 키 발급](https://artificialanalysis.ai/api-key-management-redirect)을 연다. 발급한 키는 대시보드 보안 입력란에만 넣고 **연결**을 누른다. 무료 언어 모델 목록을 조회한 뒤 이 Mac의 키체인에 저장한다. 키를 등록하지 않아도 공개 점수로 동작한다.
+2. 각 행의 날짜는 마지막 조회 성공 시각이다. 앱 실행 중 24시간마다 갱신하며 실패한 출처는 한 시간 뒤 다시 시도한다. 앱이 꺼져 있으면 다음 실행 때 확인한다. 7일 넘게 갱신하지 못한 점수는 배분에서 제외한다. **새로고침**으로 바로 다시 확인할 수 있다.
+3. **Mac에서 키 삭제**는 이 Mac에 저장한 키와 공식 점수 캐시를 지운다. 서비스에서의 폐기는 발급처에서 관리한다. 벤치마크 서버에는 대화, 파일, 계정 정보나 후보 목록을 보내지 않는다. 키는 Artificial Analysis의 무료 조회에만 사용한다.
+
+2026-12-18 검증에서 키체인 저장 후 앱을 재실행해 무료 목록을 다시 조회했다. 반환된 806개 항목 모두 코딩 점수가 없었다. 연결 여부와 점수 제공 여부를 따로 표시한다. 저장한 공개 데이터를 다른 모델 조합에도 적용해 코딩, 검색, UI 디자인, 글쓰기 네 지표에서 각각 두 개 이상의 후보가 일치할 때의 배분을 확인했다. 이 검증에서는 모델에 요청을 보내지 않았다.
+
+앱은 [BenchLeader](https://www.benchleader.com/methodology)와 [Arena 공개 데이터](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset)의 모델명과 추론 강도를 정규화해 점수를 로컬에 저장한다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [구현](../Sources/Core/Benchmarks.swift)
 
 ## 자동 협업
 
 채팅 입력창에서 메인을 고르거나 **자동 배분**을 유지하고 **자동 협업**을 켠다. 별도의 계획 모델은 호출하지 않는다.
 
 1. **참여 허용**에서 후보를 확인한다. 비율은 해당 모델에 적용되는 한도 중 가장 적게 남은 값이다. 다른 코딩 에이전트는 같은 프로젝트에서 작업하며 각 앱의 기존 도구 허용 규칙이 적용된다. Dots와 Muse는 한도 미확인 상태로 매번 직접 허용해야 한다. 위임한 내용이 연결된 기존 대화에 남는다. Duet은 직접 전송만 지원한다.
-2. **맡기기**를 누르면 메인이 먼저 요청을 받는다. 단독으로 완료하면 끝난다. 협업할 경우 메인이 각 후보의 역할, 종합 지수와 잔여 한도를 보고 서로 다른 최대 두 명에게 보낼 요청과 이유를 제안한다. 승인 범위를 확인한 뒤 각 요청을 순서대로 한 번씩 보낸다. 요청별로 메인 답변 한 번만 위임 지시로 해석한다.
+2. **맡기기**를 누르면 메인이 먼저 요청을 받는다. 단독으로 완료하면 끝난다. 협업할 경우 메인이 각 후보의 역할, 작업별 비교 점수와 잔여 한도를 보고 서로 다른 최대 두 명에게 보낼 요청과 이유를 제안한다. 승인 범위를 확인한 뒤 각 요청을 순서대로 한 번씩 보낸다. 요청별로 메인 답변 한 번만 위임 지시로 해석한다.
 3. 보조 작업의 답변은 원래 메인 세션으로 돌아가며 메인이 확인하고 최종 답을 낸다. 대시보드가 보내는 요청은 최대 네 번이다. 서비스 내부 도구 호출과 추론 횟수는 이 수에 포함되지 않는다. 한도 소진이나 승인 범위 변경, 중지, 도구 거절, 응답 미확인 시 다음 전달을 보류한다. 재시작 시 미완료 단계를 자동 재전송하지 않는다.
 
 오프라인 검증에서 세 종류의 메인 세션을 모의 실행했다. 단독 1회, 한 명 위임 3회, 두 명 위임 4회와 메인 세션 복귀를 확인했다. 세 번째 후보 지정, 미허용 개인 비서 지정과 한도 소진 시 추가 제출이 없었다. 실제 구독으로는 참여 후보와 한도를 확인하는 전송 전 화면까지 검증했다. 아래의 기존 수동 협업 실측과 구분한다.
@@ -46,9 +60,9 @@
 
 - Codex는 데스크톱에 포함된 실행 도구와 ChatGPT 로그인을 사용한다. [첫 데모](demo-validation.md)의 세션과 승인 처리 방식을 따른다.
 - Claude Code는 기존 Claude 구독 인증과 CLI 설정을 확인한다. 연결한 프로젝트의 설정을 읽고 [Claude Code](https://code.claude.com/docs/en/cli-reference)에 한 번 전달한다. 실행 전 표시한 모델은 설정값이고 결과에는 서비스가 보고한 모델을 표시한다. 한 번씩 허용할 수 있는 도구 요청은 앱에서 검토한다.
-- Gemini는 [Antigravity CLI](https://antigravity.google/docs/cli/headless/)에서 `/model`로 확인한 Gemini 모델에만 표준 입력으로 보낸다. ACP 세션의 활성 모델과 확인 가능한 추론 강도를 대조한다. Antigravity를 사용할 수 없으면 전송을 보류한다.
+- Gemini는 [Antigravity CLI](https://antigravity.google/docs/cli/headless/)에서 기본 모델을 확인한다. 수동 선택은 ACP 세션에서 모델과 강도를 지정한다. 요청을 보내기 전에 실제 적용된 값을 대조한다. Antigravity를 사용할 수 없으면 전송을 보류한다.
 
-세 경로 모두 기존 CLI 권한과 서비스가 적용하는 정책의 영향을 받는다. 별도 API 키를 등록하거나 사용자의 설정 파일을 쓰지 않는다. 도구가 표시하는 응답 모델과 설정을 대조하되, 데스크톱의 모든 대화별 옵션이 CLI에 전달된다고 보장할 수 없다.
+세 경로 모두 기존 CLI 권한과 서비스가 적용하는 정책의 영향을 받는다. 모델 실행용 API 키를 등록하거나 사용자의 설정 파일을 쓰지 않는다. 도구가 표시하는 응답 모델과 설정을 대조하되, 데스크톱의 모든 대화별 옵션이 CLI에 전달된다고 보장할 수 없다.
 
 ## 대화 재개 검증
 
