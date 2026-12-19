@@ -10,7 +10,7 @@ Moa는 Mac에서 개인 비서의 작업과 전달을 보여줍니다. Dots 대�
 
 ## 실행
 
-macOS 14 이상과 Swift 5.9 이상의 Apple 개발 도구가 필요합니다. Apple Silicon에서 Swift 6.4.4로 확인했습니다. 저장소 루트에서 실행합니다.
+macOS 14 이상과 Swift 5.9 이상의 Apple 개발 도구가 필요합니다. Apple Silicon에서 Swift 6.4.4로 확인했습니다. 기존 Moa를 종료한 뒤 저장소 루트에서 실행합니다.
 
 ```sh
 Scripts/native.sh check --legacy-driver
@@ -18,7 +18,11 @@ Scripts/native.sh build --legacy-driver
 open ".codex/work/Moa.app"
 ```
 
-확인한 Mac에서는 기본 Swift 드라이버가 종료돼 호환 옵션을 썼습니다. 일반적인 환경에서는 `--legacy-driver`를 생략합니다. 로컬 임시 서명 빌드입니다. 앱을 빌드 위치에 두세요. 외장 디스크를 쓰는 경우 macOS의 이동식 볼륨 접근 허용이 필요합니다.
+확인한 Mac에서는 기본 Swift 드라이버가 종료돼 호환 옵션을 썼습니다. 일반적인 환경에서는 `--legacy-driver`를 생략합니다. 앱을 빌드 위치에 두세요. 외장 디스크를 쓰는 경우 macOS의 이동식 볼륨 접근 허용이 필요합니다.
+
+처음 소스를 빌드할 때는 인증서 없이 임시 서명으로 실행할 수 있습니다. 이 방식은 업데이트 때 손쉬운 사용 권한이 풀릴 수 있습니다. 본인의 Developer ID Application 인증서가 있으면 처음 한 번 `Scripts/native.sh build --developer-id --legacy-driver`로 서명하세요. 이때 권한을 다시 허용해야 할 수 있습니다.
+
+이후 같은 폴더에서 일반 빌드를 실행하면 기존 Moa의 개발자 팀과 앱 식별자를 확인합니다. 일치하는 서명 인증서가 하나이고 [macOS가 앱을 식별하는 조건](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)이 유지될 때만 앱을 교체합니다. 인증서와 개인 키는 키체인에 두세요. [공개 배포용 공증](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)은 이 로컬 빌드에 포함되지 않습니다.
 
 ## Dots에게 맡기기
 
@@ -35,6 +39,7 @@ Dots 대화에서 “Muse에게 이번 주 인스타그램 동향을 조사해 �
 
 - **Muse**에서 예약한 소식과 공유 게시물은 출처를 켠 시점 이후부터 확인합니다. Moa가 실행 중이면 15분마다 확인합니다. `Scripts/morning.sh enable`은 Mac 현지 시각 오전 9시 5분에 Moa를 백그라운드로 엽니다. 해제하려면 `Scripts/morning.sh disable`을 실행합니다.
 - **Duet**에서 만든 메일 요약은 macOS 손쉬운 사용 권한으로 지정한 전용 창에서 읽습니다. [Duet Gmail 설정](docs/handoffs.md#duet-gmail-요약)과 백그라운드 확인은 별도입니다. 메일이 없으면 전달하지 않습니다.
+- **Dots**는 전달된 내용이 왜 중요한지 설명하고 근거가 있는 할 일과 기한을 짚습니다. [하루 복기](docs/handoffs.md#하루-복기)를 켜면 한국 시간 밤 9시에 지난 24시간의 메일·소식·위임 결과와 내일 할 일을 같은 대화에서 정리합니다.
 - 연결이 변경되거나 수신을 확인할 수 없으면 전달을 보류합니다. 과거 요청을 자동으로 재전송하지 않습니다. 연결을 바꾸면 자동 전달 대상도 다시 확인하세요.
 
 ## 모델 위임

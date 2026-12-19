@@ -18,6 +18,8 @@ Scripts/native.sh build --legacy-driver
 open ".codex/work/Moa.app"
 ```
 
+A fresh checkout uses an ad hoc signature without a developer account. With your own Developer ID Application certificate, run `Scripts/native.sh build --developer-id --legacy-driver` once. Grant Accessibility on your Mac when prompted. Subsequent builds in the same folder require one matching signing identity and the same [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). Keep keys in Keychain. [Notarization for distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) is a separate step.
+
 ## Ask your dot
 
 Install the [Moa assistant skill](.agents/skills/moa-assistants/SKILL.md) and [connect this Mac to your dot](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot). Set an explicit signed-in Ego Lite profile for both Dots and Muse. From the project root, link the skill into your user skills directory.
@@ -34,6 +36,8 @@ Ask your dot to have Muse research a topic. Review the exact message and reply *
 Enable each Muse source to start from its latest item. Moa checks for new items every 15 minutes while running. `Scripts/morning.sh enable` schedules a background launch at 09:05 local time. Run `Scripts/morning.sh disable` to remove it. The research schedule lives in Muse.
 
 [Duet mail summaries](docs/handoffs.md#duet-gmail-요약) use a dedicated window and macOS Accessibility permission. Background checks are configured separately. Moa skips empty reports, pauses when a destination changes and never resubmits old requests.
+
+Your dot explains the significance of each report and identifies relevant actions and deadlines. To enable a daily review at 21:00 Korea time, quit Moa and run `Scripts/native.sh duet-mail review-enable --legacy-driver`. Use `review-disable` to stop it. The review covers the previous 24 hours of confirmed mail summaries, Muse updates and tasks delegated by this dot, then lists tomorrow's priorities. It sends one short update even on quiet days. To run while Moa is closed, enable the shared background check with `Scripts/duet-background.sh enable`.
 
 ## Model handoffs
 
