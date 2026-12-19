@@ -59,10 +59,15 @@ struct DashboardApp: App {
 
 struct RootView: View {
     @Bindable var state: Dashboard
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         @Bindable var center = state.briefings
         @Bindable var accounts = state.accounts
+        let animate = state.isWorking && !reduceMotion
         WorkspaceView(state: state)
+        .task(id: animate) {
+            if animate { await state.activityIcon.animate() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await state.syncProfiles(returning: true) }
         }

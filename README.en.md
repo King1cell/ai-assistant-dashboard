@@ -26,6 +26,8 @@ The app checks ChatGPT, Claude subscription and Google OAuth access before submi
 
 ## Try it
 
+While Moa sends or runs a task, a highlight follows the loops in the Dock and **Progress** icons. It pauses for approval and stops when you stop the task, it finishes, or it fails. Both icons stay still when **Reduce Motion** is on.
+
 - **Preview** shows sample tasks with light and dark appearances without connecting an account.
 - Start in **General** or add folders with `⌘O`. Open **New chat** with `⌘N` or the **+** next to a project. Search messages with `⌘F`. The app restores the last conversation for each project. Unsent drafts and attachments stay in memory until you quit.
 - **Auto assign** ranks supported model and reasoning effort combinations with available quota across nine task categories. Review the choice and its score before sending. The selection applies to this task only. To select a lead manually, open **Choose lead**, choose a model, adjust its reasoning slider when available and press **Apply to this chat**. Review permissions before sending. [Routing rules and sources](docs/handoffs.md#메인-선택)

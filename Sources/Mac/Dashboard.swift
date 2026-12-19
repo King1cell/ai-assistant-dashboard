@@ -20,6 +20,7 @@ enum Screen: Equatable {
     let briefings = BriefingCenter()
     let accounts = Accounts()
     let benchmarks = BenchmarkSync()
+    let activityIcon = MoaActivity()
     init(sample: Bool = false) {
         self.sample = sample
         if sample {
@@ -100,6 +101,10 @@ enum Screen: Equatable {
         return rows.filter { $0.project == activityProject }
     }
     var activeProject: String? { records.first { $0.id == active }?.project }
+    var isWorking: Bool {
+        guard let active, let job = records.first(where: { $0.id == active }) else { return false }
+        return job.stage == .sending || job.stage == .running
+    }
     var historyError: Bool {
         activityProject.map(historyErrors.contains) ?? !historyErrors.isEmpty
     }
