@@ -93,7 +93,17 @@ async function perform() {
     const read = () => page.evaluate(readPage, { service, expected, bulletin: !sending && source !== "receipt" })
     await page.waitForFunction(q => [...document.querySelectorAll(q)].some(e => e.innerText.trim().length > 0 &&
         !e.querySelector('[aria-busy=true]')), item, {timeout: 8000})
-    const before = await read()
+    let before = await read()
+    if (!sending && source === "instagram") {
+        // The shared inbox can show loading rows before an already saved message.
+        // Re-read this same thread only. Never move the cursor past an unfinished row.
+        for (const ms of [200, 400, 800]) {
+            const busy = before.findIndex(row => row.busy)
+            if (busy < 0 || (after && before.slice(0, busy).some(row => hash(row.id) === after))) break
+            await delay(ms)
+            before = await read()
+        }
+    }
     if (!before.length) return blocked
     if (!sending && muse && (source === "shared.muse" || source === "shared.instagram")) {
         // Read only post links shared by the user. This view never advances a feed cursor.
