@@ -71,6 +71,12 @@ struct RelayPick {
             }
             for await (agent, account) in group { accounts[agent] = account }
         }
+        // Reuse the catalog obtained for the handoff. Moa never starts idle model sessions.
+        let options = accounts.values.flatMap(\.options).flatMap(\.configurations)
+        let keys = Set(options.compactMap(BenchLeaderProfile.key))
+        if !keys.isEmpty, let bytes = try? JSONEncoder().encode(keys.sorted()) {
+            try? bytes.write(to: cache.appendingPathComponent("benchmark-models.json"), options: .atomic)
+        }
         let data = try? Data(contentsOf: cache.appendingPathComponent("benchmarks.json"))
         let benchmarks = data.flatMap { try? JSONDecoder().decode(BenchmarkSet.self, from: $0) } ?? BenchmarkSet()
         return try select(task, from: caller, accounts: accounts, benchmarks: benchmarks)

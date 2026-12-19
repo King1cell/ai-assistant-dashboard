@@ -23,7 +23,7 @@ extension Relay {
         return ["targets": rows, "max": 3, "executions": 0]
     }
 
-    func batch(_ task: String, caller: Assistant, id: UUID, targets: [String], review: Review? = nil) async throws -> Object {
+    func batch(_ task: String, caller: Assistant, id: UUID, targets: [String], review: Review) async throws -> Object {
         try check(task)
         guard (1...3).contains(targets.count), Set(targets).count == targets.count,
               targets.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 150 }) else { throw DashboardError.blocked }
@@ -79,7 +79,7 @@ extension Relay {
             }
             return job.assistant.id + (job.choice.map { " · \($0.model) · \($0.effort)" } ?? " · 기본 설정")
         }
-        let decision = try review?(task, recipients) ?? .pending
+        let decision = try review(task, recipients)
         for index in jobs.indices { decision.apply(to: &jobs[index]) }
         try store.transaction {
             try store.reserve(id)

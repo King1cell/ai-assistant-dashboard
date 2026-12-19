@@ -121,7 +121,10 @@ extension Store {
     func holdRelay(_ id: String) throws {
         try transaction {
             guard var row = try job(id), row.stage == .requested, row.relayApproval == .preparing else { return }
+            row.created = row.started
+            row.stage = .stopped
             row.relayApproval = nil
+            row.updated = Date()
             try save(row)
         }
     }

@@ -14,7 +14,7 @@ import Foundation
 
     // Only the client's elicitation response can authorize a submission. There is no approval tool.
     private func review(_ text: String, _ recipients: [String]) throws -> RelayDecision {
-        guard supportsReview else { return .pending }
+        guard supportsReview else { throw DashboardError.blocked }
         let key = UUID().uuidString
         let connect = try relay.sessionScoped && !relay.store.workspace().includes(relay.folder)
         let message = """
@@ -103,8 +103,12 @@ import Foundation
         if tool == .doctor {
             var info = try relay.doctor()
             info["caller"] = caller.id
-            info["approval"] = supportsReview ? "client_form" : "desktop"
+            info["approval"] = supportsReview ? "client_form" : "unavailable"
             return info
+        }
+        if !supportsReview && (tool == .dispatch || tool == .batch) {
+            return ["state": "stopped", "submitted": false, "reason": "main_confirmation_unavailable",
+                    "next": "do_not_resend"]
         }
         if tool == .suggest, let text = args.text("task") {
             return try await relay.automatic(text, caller: caller, id: nil)

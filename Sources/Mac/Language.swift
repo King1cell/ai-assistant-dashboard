@@ -45,38 +45,6 @@ extension Stage {
     }
 }
 
-extension Conversation {
-    var title: String {
-        if let step = first.step { return step.goal }
-        if first.feed != nil { return tr("받은 소식", "Inbox") }
-        if let source = first.delegation {
-            return source.from.id + tr(" 위임 · ", " handoff · ") + String(source.group.uuidString.prefix(5))
-        }
-        return first.title
-    }
-}
-
-extension Job {
-    var title: String {
-        if let feed { return feed.title }
-        if auxiliary != nil { return tr("옵시디언 기록", "Obsidian log") }
-        if external { return tr("Claude Code 세션", "Claude Code session") + " · " + String((thread ?? "").prefix(6)) }
-        return request?.split(separator: "\n").first.map(String.init) ?? assistant.rawValue
-    }
-
-    var source: String {
-        if let auxiliary { return auxiliary.source.id + tr(" · 부가 호출", " · Auxiliary") }
-        if let coordination { return coordination.role.label + " · " + coordination.reason }
-        if let step { return tr("협업 · ", "Team · ") + "\(step.number)/\(step.count)" }
-        if let delegation { return delegation.from.id + tr("에서 위임", " handoff") }
-        if external { return tr("터미널에서 시작", "From Terminal") }
-        if let feed { return feed.assistant.id + " → Dots" }
-        if webDelivery != nil { return "Ego Lite" }
-        if assistant.personal { return tr("직접 전달", "Manual handoff") }
-        return tr("Moa에서 시작", "From Moa")
-    }
-}
-
 extension Assistant {
     var symbol: String {
         switch self {
@@ -100,25 +68,11 @@ extension Color {
         })
     }
 
-    // Dark mode needs different burgundies for text on black and for fills under white.
     static let brand = adaptive(0x811D3A, 0xEA829C)
-    static let brandFill = adaptive(0x811D3A, 0xB62F51)
     static let warning = adaptive(0xAB1635, 0xFF929A)
     static let surface = adaptive(0xFFFFFF, 0x171618)
     static let panel = adaptive(0xF7F6F7, 0x111012)
-    static let raised = adaptive(0xFFFFFF, 0x232124)
-    static let selectionFill = adaptive(0xEFE3E7, 0x3F222D)
     static let messageFill = adaptive(0xF6F1F3, 0x302329)
     static let line = Color.primary.opacity(0.11)
     static let quiet = Color.primary.opacity(0.68)
-}
-
-extension Coordination.Role {
-    var label: String {
-        switch self {
-        case .lead: tr("메인", "Lead")
-        case .helper: tr("위임", "Helper")
-        case .review: tr("최종 검토", "Final review")
-        }
-    }
 }

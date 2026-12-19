@@ -50,7 +50,6 @@ struct WebReceipt: Decodable {
     let status: Status
     var answer: String?
     var messages: [WebMessage]?
-    var posts: [String]?
     var profile: RemoteProfile?
     var confirmation: DotConfirmation?
     var messageIDs: [String]?

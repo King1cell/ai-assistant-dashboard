@@ -97,7 +97,7 @@ async function perform() {
         if (service !== "dots" || sending || !profile || !after) return blocked
         return dotConfirmation(page, expected)
     }
-    if ((source === "instagram" || source === "shared.instagram") && muse) {
+    if (source === "instagram" && muse) {
         await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="hatch-thread-row"]')]
             .some(row => /Instagram/.test(row.innerText) && /읽기 전용|read.only/i.test(row.innerText)), undefined, {timeout: 9000})
         await page.snapshot()
@@ -118,7 +118,7 @@ async function perform() {
         if (channel.origin !== allowed.origin) return blocked
         expected = channel.origin + channel.pathname
     }
-    const read = () => page.evaluate(readPage, { service, expected, bulletin: !sending && source !== "receipt" })
+    const read = () => page.evaluate(readPage, { service, expected, bulletin: !sending })
     await page.waitForFunction(q => [...document.querySelectorAll(q)].some(e => e.innerText.trim().length > 0 &&
         !e.querySelector('[aria-busy=true]')), item, {timeout: 8000})
     let before = await read()
@@ -133,35 +133,6 @@ async function perform() {
         }
     }
     if (!before.length) return blocked
-    if (!sending && muse && (source === "shared.muse" || source === "shared.instagram")) {
-        // Read only post links shared by the user. This view never advances a feed cursor.
-        const posts = new Set()
-        const pattern = /https:\/\/(?:www\.|m\.)?(?:instagram\.com\/(?:p|reels?)\/[\w-]+|threads\.(?:net|com)\/@[\w.]+\/post\/[\w-]+)(?=[/?#\s)\]>,]|$)/gi
-        for (const row of before.reverse()) {
-            if (row.author !== "user") continue
-            for (const match of row.text.matchAll(pattern)) posts.add(match[0])
-        }
-        return { status: "read", posts: [...posts] }
-    }
-    if (!sending && source === "receipt") {
-        // A read-only lookup can propose an answer, never send a second turn.
-        function candidate(rows) {
-            const matches = rows.filter(row => row.author === "user" &&
-                hash([address, profile || "", normalized(row.text)].join("\0")) === after)
-            if (matches.length !== 1) return ""
-            const replies = []
-            for (const row of rows.slice(rows.indexOf(matches[0]) + 1)) {
-                if (row.author === "user") break
-                if (row.busy) return ""
-                if (row.text) replies.push(row.text)
-            }
-            return replies.join("\n\n")
-        }
-        const answer = candidate(before)
-        if (!answer) return unknown
-        await delay(2500)
-        return candidate(await read()) === answer ? { status: "received", answer } : unknown
-    }
     if (!sending) {
         const rows = []
         for (const row of before) {

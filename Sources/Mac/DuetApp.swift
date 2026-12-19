@@ -6,19 +6,11 @@ struct DuetApp {
     static let identifier = "com.anthropic.aibo.macOS"
     let url: URL
     let version: String
-    let draftService: String?
 
     @MainActor static func installed() -> Self? {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
               let bundle = Bundle(url: url), bundle.bundleIdentifier == identifier else { return nil }
-        let services = bundle.object(forInfoDictionaryKey: "NSServices") as? [[String: Any]]
-        let service = services?.first { entry in
-            entry["NSMessage"] as? String == "newMessageWithSelection" &&
-            (entry["NSSendTypes"] as? [String])?.contains("public.utf8-plain-text") == true
-        }
-        let name = (service?["NSMenuItem"] as? [String: String])?["default"]
-        return Self(url: url, version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
-                    draftService: name)
+        return Self(url: url, version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
     }
 
     static func signedByAnthropic(_ url: URL) -> Bool {
@@ -42,12 +34,4 @@ struct DuetApp {
         return app.bundleIdentifier == Self.identifier && app.bundleURL?.standardizedFileURL == url.standardizedFileURL
     }
 
-    // A successful macOS service invocation only opens the draft. The user confirms delivery separately.
-    @MainActor func prepare(_ text: String) async -> Bool {
-        guard let draftService, !text.isEmpty, await open() else { return false }
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        guard board.setString(text, forType: .string) else { return false }
-        return NSPerformService(draftService, board)
-    }
 }
