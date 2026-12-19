@@ -79,6 +79,8 @@ struct Job: Identifiable, Codable, Equatable {
     var webDelivery: WebDelivery?
     var webFingerprint: String?
     var feed: Feed?
+    var leadFingerprint: String?
+    var reviewThrough: Date?
     var external: Bool { cursor != nil }
     var resumable: Bool { !external && assistant == .codex && (stage.active || stage == .uncertain || stage == .stopUnconfirmed) }
     var displayedStage: Stage {

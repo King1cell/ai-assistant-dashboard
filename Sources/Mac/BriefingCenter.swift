@@ -17,11 +17,33 @@ extension Feed {
     private(set) var running = false
     private(set) var reading: Feed?
     private(set) var issues = Set<Feed>()
+    private(set) var reviewFailed = false
     var hasSources: Bool { !settings.feeds.isEmpty || settings.mail?.enabled == true }
 
     func open(_ db: Store) throws {
         settings = try db.briefing()
         store = db
+    }
+
+    func reviewIfDue(in app: Dashboard, now: Date = Date()) async {
+        guard let store, let general = app.general, let review = settings.review,
+              now >= review.next, app.idle, !Task.isCancelled else { return }
+        running = true
+        defer { running = false }
+        do {
+            guard review.recipient == WebDestination(.dots, identity: app.identity(.dots)) else {
+                throw DashboardError.changed
+            }
+            let row = try store.prepareReview(review, project: general, now: now) {
+                Dashboard.matchesEarlierDelivery($0, to: review.recipient)
+            }
+            settings = try store.briefing()
+            guard let row else { return }
+            try await app.deliverNews(row, to: review.recipient)
+            reviewFailed = try store.job(row.id)?.webDelivery != .received
+        } catch {
+            reviewFailed = true
+        }
     }
 
     func matches(_ feed: Feed, in app: Dashboard) -> Bool {
@@ -71,7 +93,8 @@ extension Feed {
             var next = settings
             var job: Job?
             try store.transaction {
-                guard try store.briefing().mail == link else { throw DashboardError.changed }
+                next = try store.briefing()
+                guard next.mail == link else { throw DashboardError.changed }
                 if let text = try DuetMail.report(entries, in: store) {
                     let row = try makeJob(text, feed: .mail, general: general, store: store)
                     link.lastJobID = row.id
@@ -136,7 +159,9 @@ extension Feed {
                 let fresh = try next.advance(feed, messages: messages)
                 var job: Job?
                 try store.transaction {
-                    guard try store.briefing().feeds[feed.id] == subscription else { throw DashboardError.changed }
+                    let saved = try store.briefing()
+                    guard saved.feeds[feed.id] == subscription else { throw DashboardError.changed }
+                    next.review = saved.review
                     let originals = try fresh.filter { try store.claimNews($0.key(for: feed)) }
                     if !originals.isEmpty {
                         let text = originals.map(\.text).joined(separator: "\n\n")

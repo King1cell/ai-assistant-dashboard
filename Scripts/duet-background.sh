@@ -1,5 +1,5 @@
 #!/bin/bash
-# A per-user login item. Only the already paired Duet mailbox is checked.
+# A per-user login item for paired Duet mail and the optional Dots evening review.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077

@@ -11,7 +11,16 @@ import AppKit
             let store = try Store(directory: folder)
             let action = CommandLine.arguments.dropFirst().first ?? "status"
             if action == "status" {
-                guard let link = try store.briefing().mail, link.enabled else { print("꺼짐"); return }
+                let settings = try store.briefing()
+                if let review = settings.review {
+                    let formatter = ISO8601DateFormatter()
+                    formatter.timeZone = TimeZone(identifier: "Asia/Seoul")
+                    print("하루 복기 · 다음 예정", formatter.string(from: review.next))
+                    if let id = review.lastJobID, let job = try store.job(id) {
+                        print("마지막 복기", job.webDelivery?.rawValue ?? job.stage.rawValue)
+                    }
+                }
+                guard let link = settings.mail, link.enabled else { print("Duet Gmail 꺼짐"); return }
                 print("Duet Gmail · Dots 전달 켜짐")
                 if let issue = link.issue { print("보류 사유", issue.rawValue) }
                 if let checked = link.checked { print("전용 창 확인", checked.formatted()) }
@@ -20,10 +29,27 @@ import AppKit
                 }
                 return
             }
-            guard ["enable", "disable"].contains(action), isatty(STDIN_FILENO) == 1,
+            guard ["enable", "disable", "review-enable", "review-disable"].contains(action), isatty(STDIN_FILENO) == 1,
                   ProcessInfo.processInfo.environment["DASHBOARD_CHILD"] == nil,
                   NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.king1cell.assistant-dashboard").isEmpty
-            else { print("Moa를 종료하고 터미널에서 enable 또는 disable을 실행하세요."); exit(2) }
+            else { print("Moa를 종료하고 터미널에서 설정 명령을 실행하세요."); exit(2) }
+            if action.hasPrefix("review-") {
+                let enabled = action == "review-enable"
+                try store.transaction {
+                    var settings = try store.briefing()
+                    if enabled {
+                        guard let lead = try store.identities()[Assistant.dots.id],
+                              let recipient = WebDestination(.dots, identity: lead), recipient.profile != nil
+                        else { throw DashboardError.blocked }
+                        if settings.review?.recipient != recipient {
+                            settings.review = DailyReview(recipient: recipient, next: DailyReview.nextEvening(after: Date()))
+                        }
+                    } else { settings.review = nil }
+                    try store.saveBriefing(settings)
+                }
+                print(enabled ? "하루 복기 켜짐 · 매일 한국 시간 21시" : "하루 복기 꺼짐")
+                return
+            }
             let current = try store.briefing().mail
             var next = current
             if action == "enable" {

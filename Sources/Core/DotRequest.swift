@@ -21,6 +21,7 @@ extension Store {
                       delegation: Delegation(from: .dots, group: request.id))
         job.relayTarget = "muse"
         job.webFingerprint = request.target.fingerprint(for: request.text)
+        job.leadFingerprint = request.lead.fingerprint(for: id)
         job.relayApproval = .queued
         try transaction {
             let linked = try identities()

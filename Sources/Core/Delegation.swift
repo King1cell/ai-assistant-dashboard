@@ -200,7 +200,8 @@ extension Store {
               saved.delegation == next.delegation, saved.project == next.project,
               saved.assistant == next.assistant, saved.request == next.request,
               saved.choice == next.choice, saved.relayRoute == next.relayRoute, saved.relayTarget == next.relayTarget,
-              saved.webFingerprint == next.webFingerprint, saved.relayAccount == next.relayAccount,
+              saved.webFingerprint == next.webFingerprint, saved.leadFingerprint == next.leadFingerprint,
+              saved.relayAccount == next.relayAccount,
               try workspace().includes(saved.project) || (next.stage == .stopped && saved.relayConnect == true)
         else { throw DashboardError.changed }
         if next.stage == .sending { try verifyInputs(next) }

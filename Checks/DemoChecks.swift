@@ -92,5 +92,6 @@ import Foundation
         try verifyUsage()
         try verifyChats(at: root)
         try verifyPersonalChat(at: root)
+        try verifyDailyReview(at: root)
     }
 }

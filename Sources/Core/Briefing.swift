@@ -35,6 +35,7 @@ struct Subscription: Codable, Equatable {
 
 struct Briefing: Codable {
     var mail: DuetMailLink?
+    var review: DailyReview?
     var feeds: [String: Subscription] = [:]
     var conversation = "feed-" + UUID().uuidString
 
