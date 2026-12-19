@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 umask 077
 mkdir -p .codex/cache .codex/tmp .codex/work
 export TMPDIR="$PWD/.codex/tmp" XDG_CACHE_HOME="$PWD/.codex/cache"
-app="$PWD/.codex/work/AI Assistant Dashboard.app"
+app="$PWD/.codex/work/Moa.app"
+legacy="$PWD/.codex/work/AI Assistant Dashboard.app/Contents/MacOS/Dashboard"
 binary="$app/Contents/MacOS/Dashboard"
 label=io.github.king1cell.assistant-dashboard.duet-mail
 domain="gui/$(id -u)"
@@ -13,8 +14,9 @@ file="$HOME/Library/LaunchAgents/$label.plist"
 if [[ -e "$file" || -L "$file" ]]; then
     [[ -f "$file" && ! -L "$file" && -O "$file" &&
        "$(plutil -extract Label raw "$file")" == "$label" &&
-       "$(plutil -extract ProgramArguments.0 raw "$file")" == "$binary" &&
-       "$(plutil -extract ProgramArguments.1 raw "$file")" == "--check-duet-mail" ]] || {
+       "$(plutil -extract ProgramArguments.1 raw "$file")" == "--check-duet-mail" ]] &&
+    registered=$(plutil -extract ProgramArguments.0 raw "$file") &&
+    [[ "$registered" == "$binary" || ( "$registered" == "$legacy" && "$legacy" -ef "$binary" ) ]] || {
         echo "Another installation owns this item." >&2
         exit 1
     }

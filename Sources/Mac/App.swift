@@ -30,7 +30,7 @@ struct DashboardApp: App {
     @State private var dashboard = Dashboard()
 
     var body: some Scene {
-        Window(tr("AI 비서", "AI Assistants"), id: "dashboard") {
+        Window("Moa", id: "dashboard") {
             RootView(state: dashboard)
                 .tint(.brand)
                 .frame(minWidth: 975, minHeight: 610)
@@ -86,7 +86,7 @@ struct RootView: View {
                 return
             }
             // Launch Services can still return the previous icon after an in-place rebuild.
-            if let file = Bundle.main.url(forResource: "Dashboard", withExtension: "icns"),
+            if let file = Bundle.main.url(forResource: "Moa", withExtension: "icns"),
                let icon = NSImage(contentsOf: file) {
                 NSApp.applicationIconImage = icon
             }

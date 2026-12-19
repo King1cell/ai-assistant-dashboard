@@ -1,4 +1,4 @@
-# AI 비서 통합 대시보드 제품 요구사항
+# Moa 제품 요구사항
 
 2026-12-18 · PRD v0.12 · [MVP 개발 계획](./mvp-plan.md) · [결정할 사항](./mvp-decisions.md)
 

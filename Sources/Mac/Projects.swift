@@ -169,7 +169,7 @@ struct ProjectSettings: View {
                 state.observe(project.observing, path: project.path, erase: true)
             }
         } message: { item in
-            Text(item.name + "\n" + tr("원래 세션과 앱에서 맡긴 일은 남아요.", "Original sessions and dashboard tasks are kept."))
+            Text(item.name + "\n" + tr("원래 세션과 Moa에서 맡긴 일은 남아요.", "Original sessions and tasks in Moa are kept."))
         }
         .alert(tr("프로젝트를 연결 해제할까요?", "Disconnect project?"),
                isPresented: .init(get: { remove != nil }, set: { if !$0 { remove = nil } }), presenting: remove) { item in

@@ -46,7 +46,7 @@ struct ChatView: View {
             Spacer()
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable().frame(width: 68, height: 68).accessibilityHidden(true)
-            Text(state.storageReady || state.sample ? tr("무엇을 도와드릴까요?", "How can I help?") :
+            Text(state.storageReady || state.sample ? tr("Moa가 무엇을 도와드릴까요?", "How can Moa help?") :
                     tr("대화 불러오는 중", "Loading chats")).font(.system(size: 25, weight: .semibold))
             HStack(spacing: 9) {
                 starter("magnifyingglass", tr("자료 조사", "Research"), tr("관련 자료를 조사해 줘. 주제는 ", "Find sources about "))

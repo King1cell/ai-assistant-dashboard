@@ -23,12 +23,12 @@ case "${1:-}" in
         ;;
     build)
         "${compiler[@]}" Sources/Core/*.swift Sources/CLI/*.swift -o "$work/dashboard"
-        app="$work/AI Assistant Dashboard.app"
-        icons="$XDG_CACHE_HOME/Dashboard.iconset"
+        app="$work/Moa.app"
+        icons="$XDG_CACHE_HOME/Moa.iconset"
         mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
         "${compiler[@]}" Scripts/Icon.swift -o "$XDG_CACHE_HOME/draw-icon"
         "$XDG_CACHE_HOME/draw-icon" "$icons"
-        iconutil --convert icns "$icons" -o "$app/Contents/Resources/Dashboard.icns"
+        iconutil --convert icns "$icons" -o "$app/Contents/Resources/Moa.icns"
         "${compiler[@]}" Sources/Core/*.swift Sources/Mac/*.swift -o "$app/Contents/MacOS/Dashboard"
         cp Scripts/PersonalChat.mjs Scripts/PersonalProfile.mjs "$app/Contents/Resources/"
         cp Scripts/Info.plist "$app/Contents/Info.plist"

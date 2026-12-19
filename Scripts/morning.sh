@@ -5,14 +5,16 @@ cd "$(dirname "$0")/.."
 umask 077
 mkdir -p .codex/cache .codex/tmp .codex/work
 export TMPDIR="$PWD/.codex/tmp" XDG_CACHE_HOME="$PWD/.codex/cache"
-app="$PWD/.codex/work/AI Assistant Dashboard.app"
+app="$PWD/.codex/work/Moa.app"
+legacy="$PWD/.codex/work/AI Assistant Dashboard.app"
 label=io.github.king1cell.assistant-dashboard.morning
 domain="gui/$(id -u)"
 file="$HOME/Library/LaunchAgents/$label.plist"
 if [[ -e "$file" || -L "$file" ]]; then
     [[ -f "$file" && ! -L "$file" && -O "$file" &&
-       "$(plutil -extract Label raw "$file")" == "$label" &&
-       "$(plutil -extract ProgramArguments.4 raw "$file")" == "$app" ]] || {
+       "$(plutil -extract Label raw "$file")" == "$label" ]] &&
+    registered=$(plutil -extract ProgramArguments.4 raw "$file") &&
+    [[ "$registered" == "$app" || ( "$registered" == "$legacy" && "$legacy" -ef "$app" ) ]] || {
         echo "An existing registration belongs to another location." >&2
         exit 1
     }

@@ -1,4 +1,4 @@
-# AI 비서 통합 대시보드
+# <img src="Assets/AppIcon.png" width="56" height="56" alt="" align="center"> Moa
 
 한국어 · [English](README.en.md)
 
@@ -13,7 +13,7 @@ macOS 14 이상과 Swift 5.9 이상의 Apple 개발 도구가 필요합니다. A
 ```sh
 Scripts/native.sh check --legacy-driver
 Scripts/native.sh build --legacy-driver
-open ".codex/work/AI Assistant Dashboard.app"
+open ".codex/work/Moa.app"
 ```
 
 확인한 Mac에서는 기본 Swift 드라이버가 종료돼 호환 옵션을 썼습니다. 일반적인 환경에서는 `--legacy-driver`를 생략합니다. 로컬 임시 서명 빌드입니다. 앱을 빌드 위치에 두세요. 외장 디스크를 쓰는 경우 macOS의 이동식 볼륨 접근 허용이 필요합니다.

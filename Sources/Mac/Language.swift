@@ -73,7 +73,7 @@ extension Job {
         if let feed { return feed.assistant.id + " → Dots" }
         if webDelivery != nil { return "Ego Lite" }
         if assistant.personal { return tr("직접 전달", "Manual handoff") }
-        return tr("앱에서 시작", "From dashboard")
+        return tr("Moa에서 시작", "From Moa")
     }
 }
 

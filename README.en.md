@@ -1,4 +1,4 @@
-# AI Assistant Dashboard
+# <img src="Assets/AppIcon.png" width="56" height="56" alt="" align="center"> Moa
 
 [한국어](README.md) · English
 
@@ -13,7 +13,7 @@ Use macOS 14 or later with Apple developer tools and Swift 5.9 or later. Run the
 ```sh
 Scripts/native.sh check --legacy-driver
 Scripts/native.sh build --legacy-driver
-open ".codex/work/AI Assistant Dashboard.app"
+open ".codex/work/Moa.app"
 ```
 
 On the tested Apple Silicon Mac, the default driver stopped before compilation with Swift 6.4.4. The compatibility flag worked there. Omit `--legacy-driver` on a working default toolchain. Keep the ad hoc signed app in its build folder. macOS may ask for permission to access a removable volume.

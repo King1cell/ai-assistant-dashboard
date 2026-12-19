@@ -1,6 +1,6 @@
 ---
 name: assistant-dashboard
-description: Use the connected Mac AI Assistant Dashboard from Codex, Claude Code or Antigravity when the user requests a handoff, asks named models or personal assistants to research together, or wants dashboard progress, usage or results. Skip ordinary local work.
+description: Use Moa (AI Assistant Dashboard for Mac) from Codex, Claude Code or Antigravity when the user requests a handoff, asks named models or personal assistants to research together, or wants dashboard progress, usage or results. Skip ordinary local work.
 ---
 
 Keep the current conversation as lead. Use the local dashboard tools without screen control, screenshots or clipboard. Confirm the caller and project with dashboard_doctor. Match the returned project to the current session folder. If connected is false and connectOnRequest is true, the first delegation adds this project without observing existing chats. A session at the home or filesystem root uses General. Stop on a project mismatch or a disconnected fixed project. Do not change global settings or start another provider directly.

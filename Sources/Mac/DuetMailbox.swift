@@ -12,7 +12,12 @@ enum DuetMailbox {
         guard let data = try? Data(contentsOf: file),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let args = plist["ProgramArguments"] as? [String] else { return false }
-        return args == [executable.path, "--check-duet-mail"]
+        if args == [executable.path, "--check-duet-mail"] { return true }
+        // An existing login item may still use the old bundle name in this installation.
+        let legacy = Bundle.main.bundleURL.deletingLastPathComponent()
+            .appendingPathComponent("AI Assistant Dashboard.app/Contents/MacOS/Dashboard")
+        return args == [legacy.path, "--check-duet-mail"] &&
+            legacy.resolvingSymlinksInPath().path == executable.resolvingSymlinksInPath().path
     }
 
     static var hasAccess: Bool { AXIsProcessTrusted() }

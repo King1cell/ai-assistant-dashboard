@@ -1,4 +1,4 @@
-# AI 비서 통합 대시보드 MVP 개발 계획
+# Moa MVP 개발 계획
 
 2026-12-18 · 첫 데모 검증 완료 · [PRD v0.12 및 인수 기준](./requirements.md) · [구현 현황과 다음 개발 순서](./mvp-status.md) · [결정 목록](./mvp-decisions.md)
 

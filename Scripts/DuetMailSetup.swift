@@ -23,7 +23,7 @@ import AppKit
             guard ["enable", "disable"].contains(action), isatty(STDIN_FILENO) == 1,
                   ProcessInfo.processInfo.environment["DASHBOARD_CHILD"] == nil,
                   NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.king1cell.assistant-dashboard").isEmpty
-            else { print("대시보드를 종료하고 터미널에서 enable 또는 disable을 실행하세요."); exit(2) }
+            else { print("Moa를 종료하고 터미널에서 enable 또는 disable을 실행하세요."); exit(2) }
             let current = try store.briefing().mail
             var next = current
             if action == "enable" {
@@ -44,7 +44,7 @@ import AppKit
                 settings.mail = next
                 try store.saveBriefing(settings)
             }
-            print(next == nil ? "전달 꺼짐 · Duet 예약은 별도로 관리하세요." : "연결 저장됨 · 대시보드를 여세요.")
+            print(next == nil ? "전달 꺼짐 · Duet 예약은 별도로 관리하세요." : "연결 저장됨 · Moa를 여세요.")
         } catch {
             print("저장된 Dots 연결, 전용 창 제목과 표식을 확인하세요.")
             exit(1)

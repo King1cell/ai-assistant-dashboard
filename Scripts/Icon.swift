@@ -8,8 +8,8 @@ guard let artwork = NSImage(contentsOf: source) else {
 }
 
 let tile = NSBezierPath(roundedRect: NSRect(x: 96, y: 96, width: 832, height: 832), xRadius: 194, yRadius: 194)
-// Keep the outer shards inside the macOS grid and balance the artwork's uneven margins.
-let placement = tile.bounds.insetBy(dx: 32, dy: 32).offsetBy(dx: 0, dy: -18)
+// Align D4's white tile with the macOS grid so the system doesn't add a second frame.
+let placement = NSRect(x: 58, y: 59, width: 916, height: 916)
 
 for size in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
@@ -21,7 +21,7 @@ for size in [16, 32, 128, 256, 512] {
         NSGraphicsContext.current = context
         let unit = CGFloat(pixels) / 1024
         context.cgContext.scaleBy(x: unit, y: unit)
-        NSColor.black.setFill()
+        NSColor.white.setFill()
         tile.fill()
 
         tile.addClip()
