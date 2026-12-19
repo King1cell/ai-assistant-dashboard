@@ -22,8 +22,26 @@ case "${1:-}" in
         "$work/DuetMailSetup" "${2:-status}"
         ;;
     build)
-        "${compiler[@]}" Sources/Core/*.swift Sources/CLI/*.swift -o "$work/dashboard"
-        app="$work/Moa.app"
+        mode=adhoc
+        for flag in "${@:2}"; do
+            case "$flag" in
+                --developer-id) mode=developer-id ;;
+                --legacy-driver) ;;
+                *) echo "Unknown build option: $flag" >&2; exit 2 ;;
+            esac
+        done
+        live="$work/Moa.app"
+        require_stopped() {
+            if [[ -e "$live" ]] && /usr/sbin/lsof -t "$live/Contents/MacOS/Dashboard" >/dev/null 2>&1; then
+                echo "Quit Moa and wait for any background check to finish." >&2
+                exit 1
+            fi
+        }
+        require_stopped
+        stage=$(mktemp -d "$work/.moa-build.XXXXXXXX")
+        trap 'rm -rf "$stage"' EXIT
+        "${compiler[@]}" Sources/Core/*.swift Sources/CLI/*.swift -o "$stage/dashboard"
+        app="$stage/Moa.app"
         icons="$XDG_CACHE_HOME/Moa.iconset"
         mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
         "${compiler[@]}" Scripts/Icon.swift -o "$XDG_CACHE_HOME/draw-icon"
@@ -32,10 +50,19 @@ case "${1:-}" in
         "${compiler[@]}" Sources/Core/*.swift Sources/Mac/*.swift -o "$app/Contents/MacOS/Dashboard"
         cp Scripts/PersonalChat.mjs Scripts/PersonalProfile.mjs "$app/Contents/Resources/"
         cp Scripts/Info.plist "$app/Contents/Info.plist"
-        codesign --force --sign - "$app"
-        codesign --verify --strict "$app"
+        bash Scripts/sign-moa.sh "$app" "$live" "$mode"
         touch "$app"
-        echo "$app"
+        require_stopped
+        # Preserve the old bundle if the swap fails. Never clean up a failed rollback.
+        trap - EXIT
+        if [[ -e "$live" ]]; then mv "$live" "$stage/previous.app"; fi
+        if ! mv "$app" "$live" || ! mv -f "$stage/dashboard" "$work/dashboard"; then
+            if [[ ! -e "$app" ]]; then mv "$live" "$app"; fi
+            if [[ -e "$stage/previous.app" ]]; then mv "$stage/previous.app" "$live"; fi
+            exit 1
+        fi
+        rm -rf "$stage"
+        echo "$live"
         ;;
-    *) echo "Usage: $0 build|check|duet-mail [status|enable|disable] [--legacy-driver]" >&2; exit 2 ;;
+    *) echo "Usage: $0 build [--developer-id] | check | duet-mail [status|enable|disable|review-enable|review-disable] [--legacy-driver]" >&2; exit 2 ;;
 esac
