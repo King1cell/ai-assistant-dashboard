@@ -52,6 +52,14 @@ struct WebReceipt: Decodable {
     var messages: [WebMessage]?
     var posts: [String]?
     var profile: RemoteProfile?
+    var confirmation: DotConfirmation?
+    var messageIDs: [String]?
+}
+
+struct DotConfirmation: Decodable {
+    let id: String
+    let questionTime: Double
+    let replyTime: Double
 }
 
 extension EgoSession {
@@ -91,9 +99,14 @@ extension EgoSession {
     }
 
     private static func execute(_ request: Request, script name: String, folder: URL) async -> WebReceipt {
-        guard let executable = LocalTool.egoBrowser,
-              let resource = Bundle.main.url(forResource: name, withExtension: "mjs")
-        else { return WebReceipt(status: .blocked) }
+        guard let executable = LocalTool.egoBrowser else { return WebReceipt(status: .blocked) }
+        let resource: URL
+        if let binary = Bundle.main.executableURL, binary.lastPathComponent == "dashboard" {
+            resource = binary.resolvingSymlinksInPath().deletingLastPathComponent()
+                .appendingPathComponent("Moa.app/Contents/Resources/\(name).mjs")
+        } else if let bundled = Bundle.main.url(forResource: name, withExtension: "mjs") {
+            resource = bundled
+        } else { return WebReceipt(status: .blocked) }
         return await Task.detached(priority: .userInitiated) {
             guard let js = try? String(contentsOf: resource, encoding: .utf8),
                   let input = try? JSONEncoder().encode(request) else { return WebReceipt(status: .blocked) }

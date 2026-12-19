@@ -5,6 +5,10 @@ import Foundation
     static let guide = """
     dashboard v3 | No screen access. Run in the connected project root.
     doctor                 Check installation and project scope.
+    assistants             Check the local Dots lead, Muse and incoming reports. No web requests.
+    assistants prepare     stdin brief for Muse. Return the exact question for the connected dot.
+    assistants send UUID   Verify the user's reply in Dots. Never accepts an approval argument.
+    assistants result UUID Read only the dot's request. Never submit again.
     suggest [FROM]         stdin task. With FROM use live quotas and cached benchmarks. No submission.
     targets FROM           Show supported model IDs and connected personal assistant names.
     batch FROM UUID TARGET...  stdin shared task. Up to three explicit independent recipients.
@@ -43,7 +47,7 @@ import Foundation
             else { throw DashboardError.storage }
             let sessionScoped = mcp && args.count == 2
             var folder = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
-            if sessionScoped && (folder == "/" || folder == FileManager.default.homeDirectoryForCurrentUser.path) {
+            if args[0] == "assistants" || (sessionScoped && (folder == "/" || folder == FileManager.default.homeDirectoryForCurrentUser.path)) {
                 folder = location.deletingLastPathComponent().appendingPathComponent("General").path
             }
             let relay = try Relay(store: Store(directory: location), location: location,
@@ -127,6 +131,9 @@ import Foundation
         fields["model"] = job.choice?.model
         fields["effort"] = job.choice?.effort
         fields["submitted"] = job.countsAsSubmission
+        if job.stage == .stopped, job.created == nil, job.delegation != nil {
+            fields["reason"] = "main_confirmation_not_received"
+        }
         fields["next"] = switch job.stage {
         case .requested where job.relayApproval != nil: "wait"
         case .requested, .approval: "review_in_app"
@@ -192,6 +199,7 @@ import Foundation
     private func run(_ args: [String]) async throws -> Object {
         let verb = args[0]
         if verb == "doctor" { return try doctor() }
+        if verb == "assistants" { return try await assistants(Array(args.dropFirst())) }
         let workspace = try store.workspace()
         guard workspace.includes(folder) else { throw DashboardError.blocked }
         if verb == "config", args.count == 2, Self.codeNames[args[1]] != nil {

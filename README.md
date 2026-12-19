@@ -71,6 +71,17 @@ Claude Code의 [`/usage` 보고서](https://code.claude.com/docs/en/agent-sdk/ty
 
 **비서 설정 → Claude Duet → Duet 앱 열기**로 설치된 앱을 열 수 있습니다. 앱을 연결해도 보고서 수신과 Dots 전달은 켜지지 않습니다. [연결 범위 및 검증](docs/handoffs.md#duet-mac-앱)
 
+## Dots에게 맡기기
+
+[Moa 개인 비서 스킬](.agents/skills/moa-assistants/SKILL.md)을 설치하고 [Dots에 이 Mac을 연결](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)합니다. Dots와 Muse에 각각 로그인한 에고라이트 프로필 이름을 지정합니다. 스킬 폴더는 프로젝트 안에 두고 사용자 스킬 경로에 연결합니다.
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/.agents/skills/moa-assistants" "$HOME/.agents/skills/moa-assistants"
+```
+
+Dots 대화에서 “Muse에게 이번 주 인스타그램 동향을 조사해 달라고 해 줘”라고 요청합니다. Dots가 보낼 문구를 보여주면 10분 안에 같은 대화에서 **응** 또는 **확인**으로 답합니다. Moa는 대화와 문구가 일치할 때 한 번만 전송합니다. 답변은 Dots가 알려줍니다. 기존 자동 소식과 Duet 메일은 별도로 설정한 수신 경로를 따릅니다.
+
 ## Muse와 Dots에 바로 보내기
 
 1. **비서 설정**에서 로그인한 에고라이트의 Muse 프로필 이름과 Dots 개별 대화 주소를 저장합니다. Dots는 프로필을 비우면 에고라이트 기본 프로필을 사용합니다.

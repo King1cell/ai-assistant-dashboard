@@ -1065,6 +1065,13 @@ enum Screen: Equatable {
         var next = workspace
         try store.transaction {
             try store.save(job)
+            // The dot receives its own Muse answer through the skill. Do not
+            // forward that turn again as news or advance past unrelated posts.
+            if job.delegation?.from == .dots, job.assistant == .muse, job.webDelivery == .received {
+                for id in receipt.messageIDs ?? [] {
+                    _ = try store.claimNews(WebMessage.key(for: .muse, id: id))
+                }
+            }
             if job.countsAsSubmission {
                 next.submissions += 1
                 try store.save(next)

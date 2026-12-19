@@ -59,6 +59,17 @@ An animated ring marks active assistants. **Assistant settings** stores names, p
 
 **Usage** · In one matched comparison, both the app and a direct Codex request used 21,914 input tokens. Local session hooks can independently invoke other assistants. See [measurements and limitations](docs/demo-validation.md).
 
+## Ask your dot
+
+Install the [Moa assistant skill](.agents/skills/moa-assistants/SKILL.md) and [connect this Mac to your dot](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot). Set an explicit signed-in Ego Lite profile for both Dots and Muse. From the project root, link the skill into your user skills directory.
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/.agents/skills/moa-assistants" "$HOME/.agents/skills/moa-assistants"
+```
+
+Ask your dot to have Muse research a topic. Review the exact message and reply **yes** in that conversation within ten minutes. Moa checks the conversation and message before sending once. Your dot returns the answer. Scheduled updates and Duet reports use their existing subscriptions.
+
 ## Chat with Muse and Dots
 
 In **Assistant settings**, enter the exact name of a signed-in Ego Lite profile for Muse and a specific Dots conversation link. Dots uses the default Ego Lite profile if its profile field is blank. Select the assistant in the composer, review the message and press **Send**. Projects have separate local histories. Messages to the same linked assistant share the remote conversation across projects. Use **Find existing answer** to look up an uncertain reply without resending.

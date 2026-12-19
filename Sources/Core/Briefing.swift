@@ -60,6 +60,10 @@ struct Briefing: Codable {
 
 extension WebMessage {
     func key(for feed: Feed) -> String {
+        Self.key(for: feed, id: id)
+    }
+
+    static func key(for feed: Feed, id: String) -> String {
         let bytes = Data((feed.assistant.id + ":" + id).utf8)
         return "news-" + SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }

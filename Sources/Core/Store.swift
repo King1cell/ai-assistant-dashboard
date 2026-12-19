@@ -97,6 +97,22 @@ final class Store {
         try run("INSERT OR REPLACE INTO settings VALUES(?,?)", id: "identities", data: encoder.encode(values))
     }
 
+    func dotRequest() throws -> DotRequest? {
+        var request: DotRequest?
+        try run("SELECT body FROM settings WHERE id='dotRequest'") {
+            request = try JSONDecoder().decode(DotRequest.self, from: $0)
+        }
+        return request
+    }
+
+    func saveDotRequest(_ request: DotRequest?) throws {
+        if let request {
+            try run("INSERT OR REPLACE INTO settings VALUES(?,?)", id: "dotRequest", data: encoder.encode(request))
+        } else {
+            try run("DELETE FROM settings WHERE id='dotRequest'")
+        }
+    }
+
     // Keep animation frames out of ordinary profile reads and snippet imports.
     func animation(_ agent: Assistant) throws -> Data? {
         var data: Data?

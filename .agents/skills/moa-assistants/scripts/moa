@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+root="$(cd -P "$(dirname "$0")/../../../.." && pwd -P)"
+work="$root/.codex/work"
+export TMPDIR="$root/.codex/tmp" XDG_CACHE_HOME="$root/.codex/cache"
+if [[ ! -x "$work/dashboard" || ! -d "$work/Moa.app" ]]; then
+    echo "Moa 설치를 확인해 주세요." >&2
+    exit 1
+fi
+if [[ "${1:-}" == send && -z "${DASHBOARD_CHILD:-}" ]]; then
+    /usr/bin/open -gj "$work/Moa.app"
+fi
+exec "$work/dashboard" assistants "$@"

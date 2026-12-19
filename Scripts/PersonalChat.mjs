@@ -50,6 +50,30 @@ function readPage({ service, expected, bulletin }) {
     }).filter(row => row.id && ["user", "assistant"].includes(row.author))
 }
 
+// Only a human reply to the dot's exact question can authorize this handoff.
+// Return no other chat content to the caller.
+async function dotConfirmation(page, expected) {
+    const pair = await page.evaluate(expected => {
+        if (location.href !== expected) return null
+        const rows = [...document.querySelectorAll("article[data-message-id]")]
+        const index = rows.findLastIndex(row => !row.hasAttribute("data-dot-message"))
+        if (index < 1) return null
+        const reply = rows[index], question = rows[index - 1]
+        if (!question.hasAttribute("data-dot-message") ||
+            !["나", "You", "Me"].includes(reply.dataset.dotQuoteAuthor)) return null
+        const text = row => (row.querySelector(".message-body [data-selected-text-overlay-target]") ||
+            row.querySelector(".message-body"))?.innerText?.trim()
+        if (!/^(확인|네|응|좋아|보내|보내\s*줘|yes|send)[.!]?$/iu.test(text(reply))) return null
+        const time = row => Date.parse(row.querySelector("time[datetime]")?.dateTime) / 1000
+        return { id: reply.dataset.messageId, text: text(question), questionTime: time(question), replyTime: time(reply) }
+    }, expected)
+    if (!pair?.id || !pair.text || !pair.questionTime || !pair.replyTime ||
+        hash([address, profile, normalized(pair.text)].join("\0")) !== after) return blocked
+    return { status: "read", confirmation: {
+        id: hash(pair.id), questionTime: pair.questionTime, replyTime: pair.replyTime
+    } }
+}
+
 async function perform() {
     let options = {}
     if (profile) {
@@ -69,6 +93,10 @@ async function perform() {
         service === "dots" ? "article[data-message-id]" : "[data-testid=assistant-message]"
     await page.waitForFunction(q => !!document.querySelector(q), item, { timeout: 15000 })
     await page.snapshot()
+    if (source === "dot-confirmation") {
+        if (service !== "dots" || sending || !profile || !after) return blocked
+        return dotConfirmation(page, expected)
+    }
     if ((source === "instagram" || source === "shared.instagram") && muse) {
         await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="hatch-thread-row"]')]
             .some(row => /Instagram/.test(row.innerText) && /읽기 전용|read.only/i.test(row.innerText)), undefined, {timeout: 9000})
@@ -184,7 +212,10 @@ async function perform() {
         const answer = replies.map(row => row.text).filter(Boolean).join("\n\n")
         if (!answer || replies.some(row => row.busy)) { candidate = ""; continue }
         if (candidate !== answer) { candidate = answer; since = Date.now(); continue }
-        if (Date.now() - since >= (muse ? 2500 : 4000)) return { status: "received", answer }
+        if (Date.now() - since >= (muse ? 2500 : 4000)) {
+            const messageIDs = muse ? [messages[index], ...replies].map(row => hash(row.id)) : undefined
+            return { status: "received", answer, messageIDs }
+        }
     }
     return unknown
 }

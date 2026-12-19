@@ -5,6 +5,8 @@ description: Use Moa (AI Assistant Dashboard for Mac) from Codex, Claude Code or
 
 Keep the current conversation as lead. Use the local dashboard tools without screen control, screenshots or clipboard. Confirm the caller and project with dashboard_doctor. Match the returned project to the current session folder. If connected is false and connectOnRequest is true, the first delegation adds this project without observing existing chats. A session at the home or filesystem root uses General. Stop on a project mismatch or a disconnected fixed project. Do not change global settings or start another provider directly.
 
+For a personal assistant task originating in ChatGPT Dots, use the separate `moa-assistants` skill. Dots remains the lead. Do not submit that task through dashboard_batch or send the answer back through a second chat.
+
 - For a recommendation only, use dashboard_suggest. No job is created.
 - For an explicit automatic handoff, call dashboard_dispatch once with a fresh UUID in id and the exact approved task. It selects one other worker by quota and task score. Gemini runs through Antigravity.
 - For named workers, consult dashboard_targets. Resolve the names against that list. Preserve explicit model and effort choices. Use dashboard_batch once with id, task and one to three targets, e.g. ["claude:claude-fable-5-2@high","gemini:gemini-4-neon@high"]. Each receives the same brief independently. Use dots or muse only when the user explicitly names the connected personal assistant for this request. The message stays in that existing chat. Never substitute another recipient. Keep work assigned to the current lead in this conversation.
