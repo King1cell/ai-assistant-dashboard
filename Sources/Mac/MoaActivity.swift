@@ -4,12 +4,17 @@ import SwiftUI
     private(set) var frame: NSImage?
     private var restingView: NSView?
 
-    // At rest the outer loops are 99 pt tall and the middle loop is 119 pt.
-    // Exchange those heights without shifting the baseline or the horizontal anchors.
+    private static let cycle = 2.4
+
+    // Each loop peaks as the next starts rising. Keep the bases and widths fixed.
     static func image(phase: Double) -> NSImage {
-        let rise = 10 * (1 - cos(phase * 2 * .pi))
-        let outer = 219 - rise
-        let middle = 199 + rise
+        func top(after delay: Double) -> CGFloat {
+            let progress = min(1, max(0, (phase - delay) * 2))
+            return 209 + 10 * cos(progress * 2 * .pi)
+        }
+        let left = top(after: 0)
+        let middle = top(after: 0.25)
+        let right = top(after: 0.5)
         return NSImage(size: NSSize(width: 512, height: 512), flipped: true) { _ in
             let tile = NSBezierPath(roundedRect: NSRect(x: 48, y: 48, width: 416, height: 416),
                                     xRadius: 97, yRadius: 97)
@@ -21,9 +26,9 @@ import SwiftUI
             tile.stroke()
 
             let ink = NSColor(srgbRed: 0.094, green: 0.098, blue: 0.112, alpha: 1)
-            let leftTop = CGPoint(x: 172, y: outer), leftBase = CGPoint(x: 132, y: 318)
+            let leftTop = CGPoint(x: 172, y: left), leftBase = CGPoint(x: 132, y: 318)
             let midTop = CGPoint(x: 280, y: middle), midBase = CGPoint(x: 247, y: 318)
-            let rightTop = CGPoint(x: 384, y: outer), rightBase = CGPoint(x: 355, y: 318)
+            let rightTop = CGPoint(x: 384, y: right), rightBase = CGPoint(x: 355, y: 318)
 
             func strand(_ start: CGPoint, _ end: CGPoint, _ first: CGFloat, _ last: CGFloat, front: Bool = false) {
                 let path = NSBezierPath()
@@ -71,7 +76,7 @@ import SwiftUI
         let start = ProcessInfo.processInfo.systemUptime
         while !Task.isCancelled {
             let elapsed = ProcessInfo.processInfo.systemUptime - start
-            let image = Self.image(phase: (elapsed / 2.4).truncatingRemainder(dividingBy: 1))
+            let image = Self.image(phase: (elapsed / Self.cycle).truncatingRemainder(dividingBy: 1))
             frame = image
             view.image = image
             tile.display()

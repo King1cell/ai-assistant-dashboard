@@ -26,7 +26,7 @@ The app checks ChatGPT, Claude subscription and Google OAuth access before submi
 
 ## Try it
 
-While Moa sends or runs a task, the two outer loops of the Dock and **Progress** icons grow taller as the middle loop shrinks, then reverse. The motion pauses for approval and stops when a task ends. Both icons stay still when **Reduce Motion** is on.
+While Moa sends or runs a task, the three loops in the Dock and **Progress** icons rise and fall in a wave from left to right. The motion pauses for approval and stops when a task ends. Both icons stay still when **Reduce Motion** is on.
 
 - **Preview** shows sample tasks with light and dark appearances without connecting an account.
 - Start in **General** or add folders with `⌘O`. Open **New chat** with `⌘N` or the **+** next to a project. Search messages with `⌘F`. The app restores the last conversation for each project. Unsent drafts and attachments stay in memory until you quit.
