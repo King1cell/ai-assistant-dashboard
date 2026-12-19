@@ -9,7 +9,11 @@ struct ChatInspector: View {
         VStack(spacing: 0) {
             HStack {
                 Text(tr("진행 상황", "Progress")).font(.headline)
-                if state.isWorking { MoaProgressIcon(activity: state.activityIcon) }
+                if state.isWorking {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable().scaledToFit().frame(width: 30, height: 30)
+                        .accessibilityLabel(tr("Moa 작업 중", "Moa is working"))
+                }
                 Spacer()
                 if state.checking {
                     ProgressView().controlSize(.small)

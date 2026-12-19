@@ -20,7 +20,6 @@ enum Screen: Equatable {
     let briefings = BriefingCenter()
     let accounts = Accounts()
     let benchmarks = BenchmarkSync()
-    let activityIcon = MoaActivity()
     init(sample: Bool = false) {
         self.sample = sample
         if sample {
